@@ -23,16 +23,7 @@ fn export(data: &Path, doc: &Path) -> String {
         .args(["--export", &doc.display().to_string()])
         .output()
         .expect("export runs");
-    // Each heading's ` (id …)` is minted at random: taken out, the rest is exact.
-    let text = String::from_utf8_lossy(&out.stdout);
-    let lines: Vec<&str> = text
-        .split('\n')
-        .map(|line| match line.find(" (id ") {
-            Some(at) if line.starts_with("## ") => &line[..at],
-            _ => line,
-        })
-        .collect();
-    lines.join("\n")
+    String::from_utf8_lossy(&out.stdout).into_owned()
 }
 
 fn scratch(name: &str) -> (PathBuf, PathBuf, PathBuf) {

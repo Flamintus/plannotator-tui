@@ -591,8 +591,7 @@ const DEFAULTS: &[(Action, &[Key])] = &[
     (Delete, &[ch('d')]),
     (CopySelection, &[ch('y')]),
     (Reply, &[ch('C')]),
-    // Provisional, until the owner picks: upstream's 0.16.0 took `V` (visual-line) and `N`
-    // (previous-match) in the document, the keys these had.
+    // `V` until upstream's 0.16.0 took it for visual-line, as `N` for previous-match.
     (Resolve, &[ctrl('r')]),
     (ToggleThread, &[ch('f')]),
     (SendNow, &[ch('s')]),

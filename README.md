@@ -108,7 +108,7 @@ dimmed. The keys also work without opening the menu.
 | file/folder review | `E` send new · `m` review menu (`R` resend all · `F` finish review · `U` undo · `H` archive) |
 | folder review | `Ctrl+P` open a file by name, including in collapsed folders: type, `↑`/`↓` or click, `Enter`, `Esc` |
 | tree | has the focus when a folder opens with more than one file to choose from · `j`/`k`; `Enter` open; `.` show/hide dot-prefixed entries (`.agents/`, `.github/`); `E` sends new notes across all reviewed files, including collapsed folders |
-| review loop | `E` send and end the round · in a box or on its bubble only, never from a line of the document: `s` send its draft now, the round going on · `C` reply · `ctrl+r` resolve or open again · `L` Live on or off, what waits in the box sent first · `ctrl+l` the review's Live mode on or off, from anywhere (on: every thread Live, each new note sent as it is saved; the drafts waiting go first, once you answer `y`) · `f` fold the box, or draw it open · `I`/`D` its images · `x` remove a draft (`Draft`) · on a box's fold line, the arrows do as `f` (`→` or `Enter` on its folded line `▸`, `←` on its head `▾`), and so does a click on either · `e` or `Enter` on any line of a draft's box (`Draft`) edits it there; of these and `i`, `v`, `V`, `c`, `a`, `d`, a key the footer does not name does nothing (see [Review loop](#review-loop)) |
+| review loop | `E` send and end the round · in a box or on its bubble only, never from a line of the document: `s` send its draft now, the round going on · `C` reply · `ctrl+r` resolve or open again · `L` Live on or off, what waits in the box sent first · `ctrl+l` the review's Live mode on or off, from anywhere (on: every thread Live, each new note sent as it is saved; the drafts waiting go first, once you answer `y`) · `f` fold the box, or draw it open · `I`/`D` its images · `x` remove a draft (`Draft`) · on a box's fold line, the arrows do as `f` (`→` or `Enter` on its folded line `▸`, `←` on its head `▾`), and so does a click on either · `e` or `Enter` on any line of a draft's box (`Draft`) edits it there; of these and `i`, `v`, `V`, `c`, `a`, `d`, a key the footer does not name does nothing; `P` picks no other agent: each round goes to the review's session (see [Review loop](#review-loop)) |
 | change picker | `j`/`k` row; `enter` review the row, or the marked commits; `space` mark a commit, two marks make a range; `esc` clear the marks you made, then back to the review; `r` list again; `?` keys |
 | code review | drag with the mouse or `v` select, `v` again to end; `c` comment; `y` copy the selected lines; `s` suggest code; `C` note on the file; `M` note on the whole change; `ctrl+g` post the notes to the pull request on GitHub, after a summary (pull request reviews); `o`/`O` whole file now/before; `d` go to definition, `ctrl+o`/`ctrl+i` back/forward; `]`/`[` hunk; `n`/`N` file; `x` viewed; `ctrl+n` next not viewed; `h`/`l` old/new side; `u` split/unified; `w` wrap; `W` hide or show whitespace-only changes; `(`/`)` move the line between the sides (or drag it); `,` diff settings; `f` the file list; `/` filter files by name; `t` filter by kind; `H` hide viewed files; `<`/`>` list width; `{`/`}` notes width (or drag the line between the panes); `z` hide or show the notes; `r` read the diff again (the footer says when it changed on disk); `?` keys |
 
@@ -838,7 +838,7 @@ added in a later release leaves its default key to whatever your file already bo
 | `attach-image` `remove-image` | `I` `D` | an image on the selected note, or the selected block's; in the review loop, the box the cursor is in, never the block's |
 | `visual` `visual-line` `move-cursor` | `v` `V` `i` | select with the cursor; select whole rows; move it first |
 | `comment` `clear-block` | `c` `x` | on the block; clear its annotations; in the review loop, in a draft's box, remove that draft, as `remove` on its bubble |
-| `general-comment` | `M` | a comment on the whole document (a general comment), from any pane: its box above the first block, as Plannotator's Global comment's is above the title; the feedback names it `General comment`, first (key provisional) |
+| `general-comment` | `M` | a comment on the whole document (a general comment), from any pane: its box above the first block, as Plannotator's Global comment's is above the title; the feedback names it `General comment`, first |
 | `clear-all` | `X` | every annotation on the document, after `yes` |
 | `join-block` `split-block` | `J` `K` | make the list, quote, definition list or table the block is part of one block; or split it into its items as `[ui.blocks]` splits one; until you close the file |
 | `looks-good` `delete` | `a` `d` | toolbar, with `comment`; also on the selected block, unless another document action has the key |
@@ -1271,9 +1271,10 @@ the agent answers with too:
   last. Under its words a bubble counts what its box holds, as its folded line does
   (`2 messages · 1 sub-thread · 1 image`), its thread open or folded.
 - Each comment the journal has, a draft included (`Draft`), is a box right under the block
-  its passage is in (under a whole list or table when the passage is inside one): the passage
-  at its head, then the comment and each reply by author. A comment on the whole document (a
-  general comment, `M`, or Plannotator's Global comment) has its box above the first block,
+  its passage is in, as the document is cut (`[ui.blocks]`), so under its list item, or under
+  the whole list once `J` joins it into one block, a blank row between the box and the next
+  item. The passage is at its head, then the comment and each reply by author. A comment on
+  the whole document (a general comment, `M`, or Plannotator's Global comment) has its box above the first block,
   `General comment` at its head, and its bubble first; `k` from the first block goes up into it. A resolved thread folds to one line
   (`▸ 💬 "…" · 2 messages ──── Round 1 · Resolved ─╴`) once nothing under it is open, its
   bubble dimmed; `Resolved` takes the `looks-good` colour (`[colors]`). Every other box is

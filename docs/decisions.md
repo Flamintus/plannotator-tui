@@ -561,7 +561,7 @@ web resolved to an orphan, boxed under the last block as Orphaned. Now:
 
 - An anchor with no words of its own and no place is on the whole document
   (`Anchor::on_document`, `Resolution::Document`), never an orphan.
-- `general-comment` (`N`, from any pane) types one, as `comment` types one on a block; the
+- `general-comment` (`M`, from any pane; `N` until 0.16.0 took it for previous-match) types one, as `comment` types one on a block; the
   journal keeps it as the web writes it, and a record outside the loop keeps the empty anchor.
 - Its box goes above the first block, as the web draws it above the title (`Flow::top`,
   `DocLayout::reserve_top`): those rows belong to no block, but a box there belongs to the
