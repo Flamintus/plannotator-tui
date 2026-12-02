@@ -12,40 +12,71 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, Result};
 use plannotator_tui_schema::{DocumentSource, Kind};
 use ratatui::crossterm::event::{
-    self, DisableBracketedPaste, DisableMouseCapture, EnableBracketedPaste, EnableMouseCapture,
-    KeyboardEnhancementFlags, PopKeyboardEnhancementFlags, PushKeyboardEnhancementFlags,
+    self, DisableBracketedPaste, DisableFocusChange, DisableMouseCapture, EnableBracketedPaste,
+    EnableFocusChange, EnableMouseCapture, KeyboardEnhancementFlags, PopKeyboardEnhancementFlags,
+    PushKeyboardEnhancementFlags,
 };
 use ratatui::crossterm::execute;
 
 use crate::app::App;
 use crate::config::Config;
+use crate::delivery::command::DeliverCommand;
 use crate::delivery::{Caller, Clipboard, Delivery, Discard, HerdrAgent};
 use crate::doc::Document;
 use crate::gate::{self, Decision, GateError, ReviewArgs};
+use crate::hc::agent::HcAgent;
 use crate::herdr::context::HerdrEnv;
 use crate::layout::DocLayout;
+use crate::rex::agent::RexAgent;
 
-const USAGE: &str = "usage:
+pub(crate) const USAGE: &str = "usage:
   plannotator-tui <file.md | folder> [--gate] [--json] [--require-approval] [--result-file <path>]
   plannotator-tui --export <file.md>
   plannotator-tui --bench <file.md>
   plannotator-tui --blocks <file.md>
   plannotator-tui --annotate <file.md> <quote> <text> [comment|looks_good|delete] [--occurrence N]
-  plannotator-tui --annotate-block <file.md> <block> <text>
+  plannotator-tui --annotate-block <file.md> <block> <text> [comment|looks_good|delete]
   plannotator-tui --snapshot <file.md> [cols rows scroll] [select-quote] [menu]
+  plannotator-tui review [--staged | --unstaged | --base REF | --commit SHA | PR | --pick] [DIR]
   plannotator-tui config
   plannotator-tui --version
   plannotator-tui herdr open [file.md | folder] [--placement overlay|split|popup] [--deliver-to <pane>]
                              [--gate] [--result-file <path>]
   plannotator-tui herdr last [--placement P] [--deliver-to <pane>] [--newest]
   plannotator-tui herdr terminal [--lines N] [--placement P] [--deliver-to <pane>] [--print]
+  plannotator-tui herdr review [--staged | --unstaged | --base REF | --commit SHA | PR | --pick] [--placement P]
+                               [--deliver-to <pane>]
   plannotator-tui herdr pane
+  plannotator-tui rex open [file.md | folder] [--block <id>] [--session <id>] [--paste]
+                           [--placement split|popup|tab] [--gate] [--result-file <path>]
+  plannotator-tui rex last [--block <id>] [--session <id>] [--newest] [--paste] [--placement P]
+  plannotator-tui rex terminal [--block <id>] [--session <id>] [--lines N] [--paste] [--placement P] [--print]
+  plannotator-tui rex find [--block <id>] [--session <id>] [--lines N] [--paste] [--placement P]
+  plannotator-tui rex review [--staged | --unstaged | --base REF | --commit SHA | PR | --pick] [--block <id>]
+                             [--session <id>] [--paste] [--placement P]
+  plannotator-tui rex install [--dry-run | --print]
+  plannotator-tui rex pane (open <path> [--gate [--result-file <path>]] | last <last args>
+                            | terminal --block <id> [--lines N] | review <scope> <repo>)
+  plannotator-tui pi list [--json]
+  plannotator-tui pi send --session <id or name> < feedback.md
+  plannotator-tui pi install [--dry-run | --print]
+  plannotator-tui hc open [file.md | folder] [--terminal <t>] [--placement overlay|split|popup]
+                          [--gate] [--result-file <path>]
+  plannotator-tui hc last [--terminal <t>] [--placement P] [--newest] [--session <transcript>]
+  plannotator-tui hc review [--staged | --unstaged | --base REF | --commit SHA | PR | --pick] [--terminal <t>]
+                            [--placement P]
+  plannotator-tui hc pane (open <path> [--gate [--result-file <path>]] | last <last args> | review <scope> <repo>)
   plannotator-tui last [--host claude|codex|pi|omp|copilot|droid|hermes|opencode|cmd|agy] [--pid N] [--session <transcript>]
                        [--session-id <id>] [--stdin] [--print] [--pick N] [--newest]";
 
-/// Width the document gets when nothing else is known: gutter + rail + gap subtracted.
-fn doc_width(cols: u16) -> usize {
-    usize::from(cols.saturating_sub(2 + 1 + 36).max(20))
+/// Width the document gets when nothing else is known: the gutter subtracted, and the rail
+/// and its gap when `[ui] notes_rail` always shows it, then held to the reading column
+/// (`[ui] doc_width`; zero for none), so the first frame finds the text already wrapped to it.
+fn doc_width(cols: u16, ui: &crate::config::UiConfig) -> usize {
+    let rail = if ui.notes_rail == crate::notes_rail::RailStart::Shown { 1 + 36 } else { 0 };
+    let room = cols.saturating_sub(2 + rail).max(20);
+    let cap = ui.doc_width;
+    usize::from(if cap > 0 { room.min(cap.max(20)) } else { room })
 }
 
 fn open_file(path: &PathBuf) -> Result<DocumentSource> {
@@ -54,21 +85,55 @@ fn open_file(path: &PathBuf) -> Result<DocumentSource> {
 }
 
 /// A file opens on its own; a folder opens in folder mode on its first markdown file.
-/// Interactive runs send to the Herdr agent pane named by the environment, else the
-/// clipboard; headless runs send nowhere.
+/// Interactive runs send to the Rex block, hc terminal or Herdr agent pane named by the
+/// environment, else to the delivery command, else the clipboard; headless runs send nowhere.
 pub(crate) fn delivery(interactive: bool) -> Box<dyn Delivery> {
+    review_delivery(interactive, None)
+}
+
+/// [`delivery`] for a review of `path`, which a delivery command is told about. A launcher
+/// names one agent for one review, so its target comes before a command set for every review.
+fn review_delivery(interactive: bool, path: Option<&Path>) -> Box<dyn Delivery> {
     if !interactive {
         return Box::new(Discard);
     }
-    herdr_agent().unwrap_or_else(|| Box::new(Clipboard))
+    agent_pane(true).or_else(|| deliver_command(path)).unwrap_or_else(|| Box::new(Clipboard))
 }
 
-/// A gated review sends to the same agent pane; without one its decision goes to the caller.
+/// `PLANNOTATOR_TUI_DELIVER_CMD`, else `[deliver] command`. A config that does not parse
+/// is reported by `plannotator-tui config`, as for the theme.
+fn deliver_command(path: Option<&Path>) -> Option<Box<dyn Delivery>> {
+    let configured = Config::load().unwrap_or_default().deliver.command;
+    let command = DeliverCommand::from_lookup(|k| std::env::var(k).ok(), configured.as_deref(), path)?;
+    Some(Box::new(command))
+}
+
+/// A gated review sends to the same agent pane; without one, or when the pane cannot reach
+/// it, its decision goes to the caller.
 fn gate_delivery() -> Box<dyn Delivery> {
-    herdr_agent().unwrap_or_else(|| Box::new(Caller))
+    agent_pane(false).unwrap_or_else(|| Box::new(Caller))
 }
 
-fn herdr_agent() -> Option<Box<dyn Delivery>> {
+/// The Pi that started the review, or the Rex block, hc terminal or Herdr agent pane the
+/// environment names, if any. With `refuse_unreachable`, a Rex launcher's agent that this
+/// pane cannot reach is a target that refuses Send and says why.
+fn agent_pane(refuse_unreachable: bool) -> Option<Box<dyn Delivery>> {
+    // Set only by Pi's `/plannotator-review`, for the review it runs in its own terminal. A
+    // Pi that cannot be found refuses Send: the Rex block, hc terminal or Herdr pane in Pi's
+    // environment is the one the review now runs in.
+    match crate::pi::target::PiSession::from_lookup(|k| std::env::var(k).ok(), &crate::pi::root()) {
+        Some(Ok(pi)) => return Some(Box::new(pi)),
+        Some(Err(gone)) => return Some(Box::new(gone)),
+        None => {}
+    }
+    match RexAgent::from_lookup(|k| std::env::var(k).ok()) {
+        Some(Ok(agent)) => return Some(Box::new(agent)),
+        Some(Err(unreachable)) if refuse_unreachable => return Some(Box::new(unreachable)),
+        _ => {}
+    }
+    if let Some(agent) = HcAgent::from_lookup(|k| std::env::var(k).ok()) {
+        return Some(Box::new(agent));
+    }
     let env = HerdrEnv::from_env();
     match env.delivery_target() {
         Some(target) if env.in_herdr => {
@@ -80,7 +145,7 @@ fn herdr_agent() -> Option<Box<dyn Delivery>> {
 }
 
 fn open_app(path: &PathBuf, width: usize, interactive: bool) -> Result<App> {
-    open_review(path, width, delivery(interactive))
+    open_review(path, width, review_delivery(interactive, Some(path)))
 }
 
 fn open_review(path: &PathBuf, width: usize, delivery: Box<dyn Delivery>) -> Result<App> {
@@ -91,23 +156,29 @@ fn open_review(path: &PathBuf, width: usize, delivery: Box<dyn Delivery>) -> Res
     }
 }
 
-fn parse_kind(s: Option<&str>) -> Kind {
-    match s {
-        Some("looks_good" | "approve") => Kind::LooksGood,
-        Some("delete") => Kind::Delete,
-        _ => Kind::Comment,
+/// The type word of `--annotate` and `--annotate-block`. `approve` is an older spelling of
+/// `looks_good`, kept for callers that still pass it. Any other word is refused: a typo that
+/// quietly became a comment would save the wrong kind of note.
+fn parse_kind(word: &str) -> Result<Kind> {
+    match word {
+        "comment" => Ok(Kind::Comment),
+        "looks_good" | "approve" => Ok(Kind::LooksGood),
+        "delete" => Ok(Kind::Delete),
+        other => anyhow::bail!("unknown type {other:?}: use comment, looks_good or delete\n{USAGE}"),
     }
 }
 
 /// What follows `--annotate <file> <quote> <text>`: an optional kind and `--occurrence N`
-/// (1-based; the first occurrence when absent), in either order.
-fn annotate_options(rest: &[String]) -> Result<(Kind, usize)> {
+/// (1-based; the first occurrence when absent), in either order. `--annotate-block` reads
+/// its kind the same way; a block is one place, so `occurrences` is false there and
+/// `--occurrence` is an unknown flag.
+fn annotate_options(rest: &[String], occurrences: bool) -> Result<(Kind, usize)> {
     let mut kind = None;
     let mut occurrence = 1;
     let mut items = rest.iter().map(String::as_str);
     while let Some(item) = items.next() {
         match item {
-            "--occurrence" => {
+            "--occurrence" if occurrences => {
                 occurrence = items
                     .next()
                     .and_then(|n| n.parse::<usize>().ok())
@@ -115,7 +186,7 @@ fn annotate_options(rest: &[String]) -> Result<(Kind, usize)> {
                     .context("--occurrence takes a number from 1")?;
             }
             flag if flag.starts_with("--") => anyhow::bail!("unknown flag {flag}\n{USAGE}"),
-            other if kind.is_none() => kind = Some(parse_kind(Some(other))),
+            other if kind.is_none() => kind = Some(parse_kind(other)?),
             other => anyhow::bail!("unexpected argument {other:?}\n{USAGE}"),
         }
     }
@@ -135,7 +206,10 @@ fn wants_decision(args: &[String]) -> bool {
     let decision_flag = |arg: &String| gate::FLAGS.contains(&arg.as_str());
     match args.first() {
         Some(first) if decision_flag(first) => true,
-        Some(first) if first.starts_with('-') || matches!(first.as_str(), "config" | "herdr" | "last") => {
+        Some(first)
+            if first.starts_with('-')
+                || matches!(first.as_str(), "config" | "herdr" | "rex" | "hc" | "pi" | "last" | "review") =>
+        {
             false
         }
         Some(_) => args.iter().skip(1).any(decision_flag),
@@ -155,7 +229,7 @@ fn tool(args: &[String]) -> Result<()> {
             Ok(())
         }
         Some("--blocks") => {
-            let app = open_app(&path(1)?, 100, false)?;
+            let mut app = open_app(&path(1)?, 100, false)?;
             for line in app.describe_blocks() {
                 println!("{line}");
             }
@@ -165,14 +239,15 @@ fn tool(args: &[String]) -> Result<()> {
             let mut app = open_app(&path(1)?, 100, false)?;
             let quote = arg(2).context(USAGE)?;
             let body = arg(3).context(USAGE)?.to_owned();
-            let (kind, occurrence) = annotate_options(args.get(4..).unwrap_or_default())?;
+            let (kind, occurrence) = annotate_options(args.get(4..).unwrap_or_default(), true)?;
             app.add_quote_annotation_at(quote, occurrence, kind, body)
         }
         Some("--annotate-block") => {
             let mut app = open_app(&path(1)?, 100, false)?;
             let block: usize = arg(2).and_then(|s| s.parse().ok()).context(USAGE)?;
             let body = arg(3).context(USAGE)?.to_owned();
-            app.add_block_annotation(block, Kind::Comment, body)
+            let (kind, _) = annotate_options(args.get(4..).unwrap_or_default(), false)?;
+            app.add_block_annotation(block, kind, body)
         }
         Some("--snapshot") => {
             let cols: u16 = arg(2).and_then(|s| s.parse().ok()).unwrap_or(140);
@@ -189,10 +264,28 @@ fn tool(args: &[String]) -> Result<()> {
         }
         Some("config") => show_config(),
         Some("herdr") => herdr_command(args.get(1..).unwrap_or_default()),
+        Some("rex") => crate::rex::cli::run(args.get(1..).unwrap_or_default()),
+        Some("hc") => crate::hc::cli::run(args.get(1..).unwrap_or_default()),
+        Some("pi") => crate::pi::cli::run(args.get(1..).unwrap_or_default()),
         Some("last") => last_command(args.get(1..).unwrap_or_default()),
+        Some("review") => code_review(args.get(1..).unwrap_or_default()),
         Some(flag) if flag.starts_with("--") => anyhow::bail!("unknown flag {flag}\n{USAGE}"),
         Some(_) => interactive(&path(0)?),
         None => anyhow::bail!(USAGE),
+    }
+}
+
+/// `plannotator-tui review [--staged | --base REF | --commit SHA | PR] [DIR]`: a git diff, with notes
+/// for the agent (`src/review/`).
+fn code_review(args: &[String]) -> Result<()> {
+    #[cfg(unix)]
+    {
+        crate::review::cli::run(args)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = args;
+        anyhow::bail!("code review is not available on Windows yet")
     }
 }
 
@@ -203,6 +296,11 @@ fn show_config() -> Result<()> {
     let mut config = Config::load_from(&path)?;
     // `PLANNOTATOR_TUI_THEME` overrides the file, so the file's value is not the effective one.
     config.ui.theme = crate::theme::effective_setting(|key| std::env::var(key).ok(), config.ui.theme)?;
+    // So does `PLANNOTATOR_TUI_DELIVER_CMD`.
+    let env = |k: &str| std::env::var(k).ok();
+    if let Some(command) = DeliverCommand::from_lookup(env, config.deliver.command.as_deref(), None) {
+        config.deliver.command = Some(command.line().to_owned());
+    }
     let state = if path.is_file() { "" } else { " (not present; defaults)" };
     println!("# {}{state}", path.display());
     print!("{}", config.to_toml()?);
@@ -271,6 +369,9 @@ fn herdr_launch(args: &[String]) -> Result<()> {
     if sub == Some("terminal") {
         return herdr_terminal(args.get(1..).unwrap_or_default());
     }
+    if sub == Some("review") {
+        return herdr_review(args.get(1..).unwrap_or_default());
+    }
     if !matches!(sub, Some("open" | "last")) {
         anyhow::bail!(USAGE);
     }
@@ -333,18 +434,12 @@ fn herdr_terminal(args: &[String]) -> Result<()> {
     use crate::herdr::launch::{OpenArgs, TerminalRead, plan_terminal, run};
     use crate::herdr::terminal;
     let mut open = OpenArgs::default();
-    let mut lines = terminal::DEFAULT_LINES;
+    let mut lines = crate::terminal::DEFAULT_LINES;
     let mut print = false;
     let mut rest = args.iter();
     while let Some(arg) = rest.next() {
         match arg.as_str() {
-            "--lines" => {
-                lines = rest
-                    .next()
-                    .and_then(|n| n.parse::<u32>().ok())
-                    .filter(|n| *n >= 1)
-                    .context("--lines takes a number from 1")?;
-            }
+            "--lines" => lines = lines_value(rest.next())?,
             "--placement" => {
                 let value = rest.next().context("--placement needs a value")?;
                 open.placement = Some(value.parse()?);
@@ -360,13 +455,39 @@ fn herdr_terminal(args: &[String]) -> Result<()> {
     let pane = env.reviewed_pane().context("no focused pane to read")?;
     let text = terminal::read(&env, &pane, lines)?;
     if print {
-        print!("{}", terminal::document(&text));
+        print!("{}", crate::terminal::document(&text));
         return Ok(());
     }
     let config = Config::load()?;
     let cwd = std::env::current_dir().context("current directory")?;
     let launch = plan_terminal(&env, &config, open, &cwd, TerminalRead { pane, lines })?;
     run(&env, &launch)
+}
+
+/// `plannotator-tui herdr review …`: a code review of the focused pane's repository.
+fn herdr_review(args: &[String]) -> Result<()> {
+    #[cfg(unix)]
+    {
+        crate::review::herdr::launch(args)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = args;
+        anyhow::bail!("code review is not available on Windows yet")
+    }
+}
+
+/// The pane side of a code-review launcher (`herdr review`, `rex review`, `hc review`).
+pub(crate) fn review_pane(scope: &str, repo: Option<&Path>) -> Result<()> {
+    #[cfg(unix)]
+    {
+        crate::review::scope::pane(scope, repo)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = (scope, repo);
+        anyhow::bail!("code review is not available on Windows yet")
+    }
 }
 
 /// The pane entrypoint: Herdr runs this in the opened pane; the environment says what to show.
@@ -380,31 +501,52 @@ fn herdr_pane() -> Result<()> {
             pid: env.message_pid,
             session: env.session.clone(),
             session_id: env.session_id.clone(),
-            pick: 25,
+            pick: picker_count(),
             newest: env.newest,
             ..crate::last::LastOptions::default()
         })
+    } else if let Some(scope) = &env.review {
+        review_pane(scope, env.repo.as_deref())
     } else {
         let path = env.file.clone().unwrap_or(std::env::current_dir().context("current directory")?);
         if env.gate { gated_pane(&path, env.result_file.as_deref()) } else { interactive(&path) }
     };
     // The pane closes when we exit; an error that flashes by is an error nobody can read.
     if let Err(err) = &result {
-        #[allow(clippy::print_stderr, reason = "the pane is the only place this can be read")]
-        {
-            eprintln!("plannotator-tui: {err:#}\n\npress enter to close");
-        }
-        let mut line = String::new();
-        let _ = std::io::stdin().read_line(&mut line);
+        wait_on_error(err);
     }
     result
 }
 
+/// `--lines`: a count from 1.
+pub(crate) fn lines_value(value: Option<&String>) -> Result<u32> {
+    value.and_then(|n| n.parse::<u32>().ok()).filter(|n| *n >= 1).context("--lines takes a number from 1")
+}
+
+/// Show `err` in a pane that is about to close, until Enter.
+pub(crate) fn wait_on_error(err: &anyhow::Error) {
+    #[allow(clippy::print_stderr, reason = "the pane is the only place this can be read")]
+    {
+        eprintln!("plannotator-tui: {err:#}\n\npress enter to close");
+    }
+    let mut line = String::new();
+    let _ = std::io::stdin().read_line(&mut line);
+}
+
+/// `[last] pick`. A config that fails to parse gives the default rather than failing the lookup.
+fn picker_count() -> usize {
+    Config::load().unwrap_or_default().last.pick
+}
+
 /// `plannotator-tui last [--host H] [--pid N] [--session PATH] [--stdin] [--print] [--pick N]
 /// [--newest]`.
-fn last_command(args: &[String]) -> Result<()> {
-    use crate::last::LastOptions;
-    let mut options = LastOptions { pick: 25, ..LastOptions::default() };
+pub(crate) fn last_command(args: &[String]) -> Result<()> {
+    crate::last::run(&last_options(args, picker_count())?)
+}
+
+/// `last`'s arguments, offering `pick` messages unless `--pick` says otherwise.
+fn last_options(args: &[String], pick: usize) -> Result<crate::last::LastOptions> {
+    let mut options = crate::last::LastOptions { pick, ..crate::last::LastOptions::default() };
     let mut rest = args.iter();
     while let Some(arg) = rest.next() {
         match arg.as_str() {
@@ -423,12 +565,12 @@ fn last_command(args: &[String]) -> Result<()> {
             other => anyhow::bail!("unknown argument {other}\n{USAGE}"),
         }
     }
-    crate::last::run(&options)
+    Ok(options)
 }
 
-/// A gated review in a Herdr pane: the agent hears the decision through delivery, and the
-/// result file, when asked for, records it. The pane has no caller reading its stdout.
-fn gated_pane(path: &PathBuf, result_file: Option<&Path>) -> Result<()> {
+/// A gated review in a Herdr, Rex or hc pane: the agent hears the decision through delivery,
+/// and the result file, when asked for, records it. The pane has no caller reading its stdout.
+pub(crate) fn gated_pane(path: &PathBuf, result_file: Option<&Path>) -> Result<()> {
     if let Some(file) = result_file {
         gate::check_result_file(file)?;
     }
@@ -444,7 +586,7 @@ fn gated_pane(path: &PathBuf, result_file: Option<&Path>) -> Result<()> {
     }
 }
 
-fn interactive(path: &PathBuf) -> Result<()> {
+pub(crate) fn interactive(path: &PathBuf) -> Result<()> {
     run_ui(|width| open_app(path, width, true))
 }
 
@@ -455,39 +597,83 @@ pub(crate) fn run_ui(build: impl FnOnce(usize) -> Result<App>) -> Result<()> {
 
 /// `run_ui`, returning how a gated review ended; `None` for an ordinary one.
 fn run_review(build: impl FnOnce(usize) -> Result<App>) -> Result<Option<Decision>> {
+    with_terminal(|terminal, session| {
+        let width = doc_width(terminal.size().map_or(120, |s| s.width), &session.config.ui);
+        let mut app = build(width)?;
+        app.shift_enter = session.shift_enter;
+        app.keys = session.config.keys;
+        app.ui = session.config.ui;
+        app.start_notes_rail();
+        app.editor = crate::editor::from_env(|key| std::env::var(key).ok());
+        if let Some(notice) = session.config_notice {
+            app.add_notice(notice);
+        }
+        event_loop(terminal, app)
+    })
+}
+
+/// What a screen learns while the terminal is being taken over.
+pub(crate) struct Session {
+    pub(crate) config: Config,
+    /// The config file could not be loaded and the defaults are in force: the line that
+    /// says so, for the screen's footer.
+    pub(crate) config_notice: Option<String>,
+    /// Whether the terminal reports Shift+Enter distinctly (kitty keyboard protocol).
+    pub(crate) shift_enter: bool,
+}
+
+/// Own the terminal for `run`: palette, alternate screen, mouse, paste and keyboard modes
+/// on the way in, all of it undone on the way out, whatever `run` returns. Document and
+/// code reviews both start here.
+pub(crate) fn with_terminal<T>(
+    run: impl FnOnce(&mut ratatui::DefaultTerminal, Session) -> Result<T>,
+) -> Result<T> {
     // Settle the palette before the screen is ours: the background-colour query talks to
     // the terminal directly, and it must not race the alternate screen or the event loop.
     // A config that fails to parse never kept the plain TUI from starting; it still does
-    // not. `plannotator-tui config` is where the error is reported.
-    let config = Config::load().unwrap_or_default();
+    // not, but the screen says so in its footer. `plannotator-tui config` reports it too.
+    let (config, config_notice) = Config::load_for_screen(&Config::path());
     crate::theme::install(
         crate::theme::resolve(|key| std::env::var(key).ok(), config.ui.theme, crate::theme::detect)?,
         &config.colors,
     );
+    crate::doc::install(config.ui.blocks);
     let mut terminal = ratatui::init();
+    // From here a code review's git runs in the background, off the terminal.
+    plannotator_tui_review::children::screen_taken(true);
+    #[cfg(unix)]
+    crate::hangup::watch();
+    // ratatui's hook leaves the alternate screen and raw mode on a panic. The modes this app
+    // turns on go first, or the shell is left with mouse, focus and paste reports; the hook
+    // is in place before any of them is on. Whether the keyboard flags were pushed is only
+    // known once the terminal answers below.
+    let pushed = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let flags = std::sync::Arc::clone(&pushed);
+    std::panic::set_hook(release_first(
+        move || release_input(flags.load(std::sync::atomic::Ordering::Acquire)),
+        std::panic::take_hook(),
+    ));
+    crate::layout::keep_hook_off_layout_threads();
     execute!(stdout(), EnableMouseCapture)?;
     // Shift+Enter is only distinguishable from Enter where the kitty keyboard protocol
     // holds end to end (terminal, and any multiplexer in between). Ask for it; the flag
     // gates the compose box's hint so it never advertises a key that cannot arrive.
     let shift_enter = ratatui::crossterm::terminal::supports_keyboard_enhancement().unwrap_or(false);
+    pushed.store(shift_enter, std::sync::atomic::Ordering::Release);
     claim_input(shift_enter);
-    let width = doc_width(terminal.size().map_or(120, |s| s.width));
-    let result = build(width).and_then(|mut app| {
-        app.shift_enter = shift_enter;
-        app.keys = config.keys;
-        app.ui = config.ui;
-        app.editor = crate::editor::from_env(|key| std::env::var(key).ok());
-        event_loop(&mut terminal, app)
-    });
+    let result = run(&mut terminal, Session { config, config_notice, shift_enter });
     release_input(shift_enter);
     ratatui::restore();
+    plannotator_tui_review::children::screen_taken(false);
     result
 }
 
 /// Bracketed paste and, where the terminal has it, the kitty keyboard protocol. Mouse
 /// capture is the caller's: the first claim turns it on before the keyboard query.
 fn claim_input(shift_enter: bool) {
-    let _ = execute!(stdout(), EnableBracketedPaste);
+    // Focus changes tell the code review the pointer left, so a drag whose release went
+    // elsewhere ends; the document screen ignores them.
+    let _ = execute!(stdout(), EnableBracketedPaste, EnableFocusChange);
     if shift_enter {
         let _ = execute!(
             stdout(),
@@ -497,12 +683,22 @@ fn claim_input(shift_enter: bool) {
 }
 
 /// Undo `claim_input` and mouse capture, in reverse order.
-fn release_input(shift_enter: bool) {
+pub(crate) fn release_input(shift_enter: bool) {
     if shift_enter {
         let _ = execute!(stdout(), PopKeyboardEnhancementFlags);
     }
-    let _ = execute!(stdout(), DisableBracketedPaste);
+    let _ = execute!(stdout(), DisableFocusChange, DisableBracketedPaste);
     let _ = execute!(stdout(), DisableMouseCapture);
+}
+
+type PanicHook = Box<dyn Fn(&std::panic::PanicHookInfo<'_>) + Send + Sync + 'static>;
+
+/// A panic hook that runs `release` and then `previous`.
+fn release_first(release: impl Fn() + Send + Sync + 'static, previous: PanicHook) -> PanicHook {
+    Box::new(move |info| {
+        release();
+        previous(info);
+    })
 }
 
 /// Give the terminal to the editor until it exits, then take the screen back. The outer
@@ -532,6 +728,7 @@ fn run_editor(
 
 fn event_loop(terminal: &mut ratatui::DefaultTerminal, mut app: App) -> Result<Option<Decision>> {
     app.clipboard = true;
+    app.start_pi_link();
     let mut dirty = true;
     while !app.quit {
         if let Some(request) = app.take_editor_request() {
@@ -539,16 +736,22 @@ fn event_loop(terminal: &mut ratatui::DefaultTerminal, mut app: App) -> Result<O
             app.editor_returned(&request, outcome);
             dirty = true;
         }
-        dirty |= app.poll_file_search();
-        dirty |= app.poll_disk();
+        dirty |= app.poll_background();
         if dirty {
             let started = Instant::now();
             terminal.draw(|frame| app.draw(frame))?;
             app.record_frame(started.elapsed().as_secs_f64() * 1000.0);
             dirty = false;
         }
-        let wait_ms = if app.file_search_scanning() { 25 } else { 250 };
-        if event::poll(Duration::from_millis(wait_ms))? {
+        // A selection held past the text's edge scrolls on the tick.
+        let wait = if app.background_pending() {
+            Duration::from_millis(25)
+        } else if app.held_at_edge() {
+            crate::ui::drag::STEP
+        } else {
+            Duration::from_millis(250)
+        };
+        if event::poll(wait)? {
             app.handle_event(&event::read()?)?;
             dirty = true;
             // Coalesce bursts (wheel, drag) into one redraw.
@@ -561,13 +764,20 @@ fn event_loop(terminal: &mut ratatui::DefaultTerminal, mut app: App) -> Result<O
     Ok(app.take_decision())
 }
 
-/// Headless timing of the expensive paths: parse, per-block render + align, and reflow.
+/// Headless timing of the expensive paths: parse, per-block render + align, reflow, and search.
 fn bench(path: &PathBuf) -> Result<()> {
     let source = open_file(path)?;
     let bytes = source.content.len();
     let t = Instant::now();
     let doc = Document::parse(source.content);
     let parse_ms = t.elapsed().as_secs_f64() * 1000.0;
+
+    let t = Instant::now();
+    let mut lazy = DocLayout::start(&doc, 100);
+    let start_ms = t.elapsed().as_secs_f64() * 1000.0;
+    let (first_blocks, first_rows) = (lazy.blocks.len(), lazy.total_rows);
+    lazy.finish();
+    let finish_ms = t.elapsed().as_secs_f64() * 1000.0;
 
     let t = Instant::now();
     let mut layout = DocLayout::build(&doc, 100);
@@ -586,15 +796,32 @@ fn bench(path: &PathBuf) -> Result<()> {
     let hits = (0..layout.total_rows).step_by(7).filter(|&row| layout.block_at_row(row).is_some()).count();
     let lookup_us = t.elapsed().as_secs_f64() * 1e6 / (layout.total_rows / 7).max(1) as f64;
 
+    let t = Instant::now();
+    let index = crate::doc_search::Index::of(&layout);
+    let index_ms = t.elapsed().as_secs_f64() * 1000.0;
+    // What each keystroke of a typed query costs: one search of the whole text.
+    let searches: Vec<String> = ["e", "th", "the", "plugin", "Plugin", "no such text anywhere"]
+        .into_iter()
+        .map(|query| {
+            let t = Instant::now();
+            let found = index.find(query).len();
+            format!("{query:?} {found}→{:.1}ms", t.elapsed().as_secs_f64() * 1000.0)
+        })
+        .collect();
+
     let cells: usize = layout.blocks.iter().flat_map(|b| b.rows.iter()).map(|r| r.cells.len()).sum();
     let mapped: usize =
         layout.blocks.iter().flat_map(|b| b.rows.iter()).flat_map(|r| r.cells.iter()).flatten().count();
 
     println!("{}: {bytes} bytes, {} blocks", path.display(), doc.blocks.len());
     println!("parse+split          {parse_ms:8.1} ms");
+    println!("first screens        {start_ms:8.1} ms  ({first_blocks} blocks, {first_rows} rows)");
+    println!("  rest in background {finish_ms:8.1} ms  (until every block is laid out)");
     println!("render+align+wrap    {build_ms:8.1} ms  ({} rows)", layout.total_rows);
     println!("reflow               {}", reflow.join("  "));
     println!("row lookup           {lookup_us:8.3} µs avg ({hits} hits)");
+    println!("search index         {index_ms:8.1} ms");
+    println!("search               {}", searches.join("  "));
     println!("cells mapped         {mapped}/{cells} ({:.1}%)", mapped as f64 * 100.0 / cells.max(1) as f64);
     Ok(())
 }
@@ -612,7 +839,7 @@ fn snapshot(
     use ratatui::backend::TestBackend;
     use ratatui::style::Modifier;
     let mut terminal = ratatui::Terminal::new(TestBackend::new(cols, rows))?;
-    let mut app = open_app(path, doc_width(cols), false)?;
+    let mut app = open_app(path, doc_width(cols, &crate::config::UiConfig::default()), false)?;
     terminal.draw(|frame| app.draw(frame))?;
     app.scroll_for_snapshot(scroll);
     if let Some(quote) = select {
@@ -653,4 +880,61 @@ fn snapshot(
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+#[allow(clippy::expect_used, reason = "tests assert by panicking")]
+mod tests {
+    use super::{doc_width, last_options};
+    use crate::config::UiConfig;
+    use crate::notes_rail::RailStart;
+
+    fn args(list: &[&str]) -> Vec<String> {
+        list.iter().map(|&arg| arg.to_owned()).collect()
+    }
+
+    #[test]
+    fn last_offers_the_configured_count_and_pick_overrides_it() {
+        assert_eq!(last_options(&args(&["--newest"]), 60).expect("parses").pick, 60);
+        assert_eq!(last_options(&args(&["--pick", "5"]), 60).expect("parses").pick, 5);
+    }
+
+    #[test]
+    fn a_panic_turns_the_input_modes_off_before_the_hook_that_gives_the_screen_back() {
+        use std::sync::{Arc, Mutex};
+        use std::thread;
+        // Only this thread's panic is recorded; any other test's goes to the hook as before.
+        let here = thread::current().id();
+        let order = Arc::new(Mutex::new(Vec::new()));
+        let original: Arc<super::PanicHook> = Arc::new(std::panic::take_hook());
+        let (released, given_back, others) = (Arc::clone(&order), Arc::clone(&order), Arc::clone(&original));
+        let previous: super::PanicHook = Box::new(move |info| {
+            if thread::current().id() == here {
+                given_back.lock().expect("order").push("screen");
+            } else {
+                others(info);
+            }
+        });
+        let release = move || {
+            if thread::current().id() == here {
+                released.lock().expect("order").push("input modes");
+            }
+        };
+        std::panic::set_hook(super::release_first(release, previous));
+        #[allow(clippy::panic, reason = "the hook runs on a panic")]
+        let outcome = std::panic::catch_unwind(|| std::panic::panic_any("on purpose"));
+        drop(std::panic::take_hook());
+        std::panic::set_hook(Box::new(move |info| original(info)));
+        assert!(outcome.is_err());
+        assert_eq!(*order.lock().expect("order"), ["input modes", "screen"]);
+    }
+
+    #[test]
+    fn the_first_frames_width_leaves_out_a_rail_unless_it_always_shows() {
+        let fill = UiConfig { doc_width: 0, ..UiConfig::default() };
+        assert_eq!(doc_width(120, &UiConfig { notes_rail: RailStart::Shown, ..fill }), 120 - 2 - 1 - 36);
+        assert_eq!(doc_width(120, &UiConfig { notes_rail: RailStart::Hidden, ..fill }), 118);
+        assert_eq!(doc_width(120, &fill), 118, "when-notes: the rail comes with the first note");
+        assert_eq!(doc_width(120, &UiConfig::default()), 80);
+    }
 }

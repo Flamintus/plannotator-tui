@@ -23,6 +23,8 @@ use crate::tree::Tree;
 pub(super) enum Outcome {
     #[default]
     Success,
+    /// Delivered, with something left for the person to do.
+    Noticed,
     Blocked,
     Unavailable,
     Failed,
@@ -44,11 +46,14 @@ impl Delivery for RecordingDelivery {
     fn deliver(&self, text: &str) -> Result<(), DeliveryError> {
         self.calls.borrow_mut().push(text.to_owned());
         match self.outcome.get() {
-            Outcome::Success => Ok(()),
+            Outcome::Success | Outcome::Noticed => Ok(()),
             Outcome::Blocked => Err(DeliveryError::Blocked("at a dialog".into())),
             Outcome::Unavailable => Err(DeliveryError::Unavailable("agent gone".into())),
             Outcome::Failed => Err(DeliveryError::Failed(anyhow::anyhow!("transport failed"))),
         }
+    }
+    fn notice(&self) -> Option<String> {
+        matches!(self.outcome.get(), Outcome::Noticed).then(|| "press Enter there".to_owned())
     }
 }
 
@@ -124,6 +129,22 @@ pub(super) fn draw(app: &mut App, width: u16, height: u16) -> String {
         })
         .collect::<Vec<_>>()
         .join("\n")
+}
+
+/// `file_app` with a list between two paragraphs (blocks `Intro`, `- alpha`, `- beta`,
+/// `- gamma`, `After`) and a note on the whole list, as 0.14.0 made them before each item
+/// was a block.
+pub(super) fn whole_list_note_app(tag: &str) -> (PathBuf, App) {
+    let (root, mut app, _) = file_app(tag);
+    std::fs::write(root.join("docs/a.md"), "Intro\n\n- alpha\n- beta\n- gamma\n\nAfter\n").expect("document");
+    reopen(&mut app);
+    app.add_quote_annotation(
+        "- alpha\n- beta\n- gamma",
+        plannotator_tui_schema::Kind::Comment,
+        "on the list".into(),
+    )
+    .expect("note");
+    (root, app)
 }
 
 pub(super) fn reopen(app: &mut App) {
