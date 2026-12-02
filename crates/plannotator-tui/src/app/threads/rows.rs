@@ -400,6 +400,7 @@ mod tests {
             images: 0,
             messages,
             field: None,
+            top: false,
         }
     }
 

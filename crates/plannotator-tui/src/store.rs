@@ -544,6 +544,8 @@ mod tests {
             resolved: Vec::new(),
             deliveries: Vec::new(),
             archived: Vec::new(),
+            previous: None,
+            first_block: None,
         };
         seed.add(&doc, 0..5, "hello".into(), Kind::Comment, "hi".into()).expect("seed sidecar");
         let before = std::fs::read_to_string(&sidecar).expect("sidecar");
