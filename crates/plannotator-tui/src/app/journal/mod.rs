@@ -181,7 +181,7 @@ impl App {
             open.store.mark_journal_stale();
         }
         let refused = self.open.store.take_refusals();
-        let refreshed = self.open.store.refresh_journal(&self.open.doc, &self.open.layout);
+        let refreshed = self.open.store.refresh_journal(&self.open.doc, &mut self.open.layout);
         if let Some(review_loop) = self.review_loop.as_mut() {
             review_loop.failed = refreshed.is_err().then(Instant::now);
         }
@@ -214,8 +214,8 @@ fn keep_in_journal(review_loop: Option<&mut ReviewLoop>, open: &mut Open) {
         }
         _ => return,
     };
-    let kept =
-        target.and_then(|target| Store::journal(review_loop.review.clone(), target, &open.doc, &open.layout));
+    let kept = target
+        .and_then(|target| Store::journal(review_loop.review.clone(), target, &open.doc, &mut open.layout));
     review_loop.unlisted = match kept {
         Ok(store) => {
             open.store = store;

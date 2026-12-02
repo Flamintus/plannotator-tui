@@ -310,3 +310,34 @@ fn a_review_that_ends_with_its_first_send_stays_out_of_the_loop() {
     assert!(journal.state.borrow().targets.is_empty(), "the journal is never called");
     let _ = std::fs::remove_dir_all(root);
 }
+
+#[test]
+fn a_comment_at_the_end_of_a_long_file_is_found_at_opening_and_after_a_reload() {
+    let journal = Rc::new(StandIn::default());
+    let (root, mut app, _) = file_app("long");
+    let path = file_of(&app);
+    let text = format!("# Plan\n\n{}Ship the **login page** by Friday.\n", "A paragraph.\n\n".repeat(300));
+    std::fs::write(&path, &text).expect("long");
+    let file = super::super::super::read_file(&path).expect("file");
+    app.open = Open::new(file, 100, &app.data_dir, &app.project).expect("open");
+    let line = text.lines().count() as u64;
+    let on = On::File {
+        path: path.display().to_string(),
+        lines: Some([line, line]),
+        lines_text: None,
+        text_hash: None,
+    };
+    journal.state.borrow_mut().comments.push(Comment::draft(
+        "c1",
+        on,
+        "Ship the login page by Friday",
+        "Why?",
+    ));
+    app.review_path_in_journal(Ok(Some((journal.clone(), to()))));
+    let placed = |app: &App| app.open.store.placed().iter().any(|placed| placed.annotation.id == "c1");
+    // Its words are past the rows laid out first: found in the whole text all the same.
+    assert!(placed(&app), "at opening");
+    press(&mut app, KeyCode::Char('r'));
+    assert!(placed(&app), "after a reload");
+    std::fs::remove_dir_all(root).expect("cleanup");
+}

@@ -128,7 +128,7 @@ impl Store {
         review: Review,
         target: Target,
         doc: &Document,
-        layout: &DocLayout,
+        layout: &mut DocLayout,
     ) -> Result<Self> {
         let kept = Kept {
             review,
@@ -153,7 +153,7 @@ impl Store {
     }
 
     /// Read the review's view again and take this document's comments from it.
-    pub(crate) fn refresh_journal(&mut self, doc: &Document, layout: &DocLayout) -> Result<()> {
+    pub(crate) fn refresh_journal(&mut self, doc: &Document, layout: &mut DocLayout) -> Result<()> {
         let Backing::Journal(kept) = &mut self.backing else { return Ok(()) };
         // Still stale when the read fails: the next wake tries again.
         let viewed =
@@ -162,14 +162,16 @@ impl Store {
         Ok(())
     }
 
-    /// This document's comments from the review's view `viewed`.
-    fn take_view(&mut self, viewed: Viewed, doc: &Document, layout: &DocLayout) {
+    /// This document's comments from the review's view `viewed`, found in the whole of its text:
+    /// the blocks still laid out in the background (`DocLayout::start`) are waited for.
+    fn take_view(&mut self, viewed: Viewed, doc: &Document, layout: &mut DocLayout) {
         let Backing::Journal(kept) = &mut self.backing else { return };
         kept.stale = false;
         kept.key = Some(viewed.review);
         let view = viewed.view;
         kept.source.clone_from(&doc.source);
         kept.last_block = doc.blocks.last().map(|block| block.range.clone());
+        layout.finish();
         kept.chars = layout.rendered_chars(&doc.source, &(0..doc.source.len()));
         let nodes: Vec<&ThreadNode> = kept.comments(&view);
         kept.place_passages(&nodes);

@@ -270,3 +270,29 @@ fn under_the_loop_a_line_of_the_document_takes_no_block_mark_nor_rows_selection(
     assert_eq!(journal.state.borrow().comments.len(), 1, "no note written");
     assert!(app.selection.is_none() && app.pending.is_none());
 }
+
+#[test]
+fn a_comment_at_the_end_of_a_long_reply_is_found_at_opening_and_after_a_read() {
+    let long = format!("{}Ship the **login page** by Friday.\n", "A paragraph.\n\n".repeat(300));
+    let journal = Rc::new(StandIn::default());
+    let c1 = Comment::on_message("c1", "m2", "Ship the login page by Friday", "Why Friday?", false);
+    journal.state.borrow_mut().comments.push(c1);
+    let mut app = super::last_app_with(&[("m2", &long)], true, RecordingDelivery::default());
+    app.review_in_journal(Ok(Some(journal.clone())));
+    let placed = |app: &App| app.open.store.placed().iter().any(|placed| placed.annotation.id == "c1");
+    // Its words are past the rows laid out first: found in the whole text all the same.
+    assert!(placed(&app), "at opening");
+    journal.state.borrow_mut().agent_replies("rep_1", "c1", "The launch.");
+    app.open.store.mark_journal_stale();
+    assert!(app.poll_journal());
+    assert!(placed(&app), "after the view is read again");
+}
+
+#[test]
+fn under_the_loop_the_agent_picker_stays_shut() {
+    let (mut app, _journal) = commented();
+    let agent = app.delivery.describe();
+    // The journal sends each round to the session the review is of: no other agent takes it.
+    press(&mut app, KeyCode::Char('P'));
+    assert_eq!((app.mode == super::super::super::Mode::Browse, app.delivery.describe()), (true, agent));
+}
