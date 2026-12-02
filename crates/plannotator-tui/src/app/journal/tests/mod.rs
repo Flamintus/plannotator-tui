@@ -19,7 +19,7 @@ mod words;
 
 use std::rc::Rc;
 
-use ratatui::crossterm::event::{Event, KeyCode, KeyEvent};
+use ratatui::crossterm::event::{Event, KeyCode, KeyEvent, KeyModifiers};
 
 use super::super::App;
 use super::super::review_test_support::{RecordingDelivery, scratch_data_dir};
@@ -76,6 +76,11 @@ pub(super) fn loop_app() -> (App, Rc<StandIn>, RecordingDelivery) {
 
 pub(super) fn press(app: &mut App, code: KeyCode) {
     app.handle_event(&Event::Key(KeyEvent::from(code))).expect("key");
+}
+
+/// `resolve`'s default key, `ctrl+r` (`keys::DEFAULTS`).
+pub(super) fn press_resolve(app: &mut App) {
+    app.handle_event(&Event::Key(KeyEvent::new(KeyCode::Char('r'), KeyModifiers::CONTROL))).expect("key");
 }
 
 pub(super) fn writes(journal: &StandIn) -> Vec<String> {

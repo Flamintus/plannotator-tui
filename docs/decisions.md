@@ -241,6 +241,21 @@ Delivery outcomes are typed (`Blocked`, `Unavailable`, `Failed`) because the app
 differently: a blocked agent means "retry later", so the text is also put on the clipboard
 and nothing is lost; a missing agent means the clipboard is the target now.
 
+Amended 2026-11-19: a blocked agent no longer copies. With the agent picker, the agent at a
+dialog is a target you chose, and a copy you did not ask for overwrote your clipboard while the
+notes stayed pending anyway. Now a blocked send sends and copies nothing, keeps the notes
+pending, and the button and footer say the agent is at a dialog; `E` retries. This holds for
+every agent target (Herdr, Rex, herdr-core, a delivery command's exit 75) in document and code
+reviews. A missing agent (`Unavailable`) still copies.
+
+Amended 2026-11-23: once everything is sent the button reads `Sent ✓ ▸ claude` (`Copied ✓`
+for the clipboard) instead of a zero count, and a blocked agent reads
+`claude at a dialog · retry (E)` in document and code reviews alike. Each state takes its text
+and background colours from the 256-colour table, never from the 16 ANSI colours a terminal
+theme remaps, at 4.5:1 or more in the dark and light themes. The same holds for the Approve and
+Review buttons, the floating toolbar's labels, the current search match and the light cursor;
+one table-driven test (`ui::chips`) checks every pair.
+
 `annotations.json` gains `deliveries: [{at, target, annotation_ids}]`. It is what lets the
 button say "Sent" after a restart and, later, lets Workspaces know which comments the agent
 has already seen. It is append-only and absent until the first send, so records written by
@@ -356,13 +371,30 @@ branch `beta`, `packages/cli`) keeps the same data directory and, on the standar
 `time_updated`, `time_archived`) and `session_message` (`type` is the role, `seq` the order,
 `data` the payload; an assistant's text is `content[].type == "text"`, a user's is `text`;
 `synthetic`, `system`, `skill`, `shell`, `compaction` and the `*-switched` rows are not
-rendered). There is no `part` table. Other channels use `opencode-<channel>.db` beside it
-(`packages/cli/src/server-process.ts`). After the v1 migration both table families hold data,
+rendered). This version has no part table; 2.4 adds one (below). Other channels use
+`opencode-<channel>.db` beside it (`packages/cli/src/server-process.ts`). After the v1 migration both table families hold data,
 so the reader now considers every `opencode*.db` in the data dir and both schemas, and picks
 the newest top-level unarchived session for the cwd across all of them; a `--session-id` is
 looked up in whichever table holds it. Verified against the `beta` source
 (`packages/core/src/session/sql.ts`, `packages/schema/src/session-message.ts`,
 `packages/util/src/global-roots.ts`) and a mixed-schema fixture reproducing the report.
+
+**OpenCode 2.4** (2026-11-25, plannotator-tui#209, #203). OpenCode 2.4 (migration
+`20261029002625_session_part`) writes each part of an assistant message as its own
+`session_part` row (`message_id`, `session_id`, `ordinal`, `type`, `data`) and leaves
+`session_message.data.content` empty, so the reader found no recent replies. A session
+resumed under 2.4 holds both shapes. A reply's text is its inline `content[]` text when it has
+any, else its `text` parts in `ordinal` order, so no reply is listed twice; `reasoning`,
+`tool` and `step` parts, and parts flagged `synthetic` or `ignored`, are not reply text. The
+shape is decided per reply, not by `session_v2.version`, which a resumed session keeps.
+OpenCode's own reader (`withParts` in `packages/core/src/session/history.ts`) shows the parts
+and then any inline content; both exist only when an older build wrote to a message 2.4 had
+split. A database without `session_part` reads as before, and the part query is prepared on
+the first reply that needs it, so a session whose replies are all inline never depends on that
+table's columns. A part row that will not parse fails the read and names the session, message
+and database: it was selected for that reply, so skipping it would drop text silently.
+Verified against the `dev` source (the migration, `packages/core/src/session/sql.ts`,
+`history.ts`, `projector.ts`) and a synthetic 2.4 database.
 
 **Command Code** (2026-10-27, plannotator-tui#106). Command Code writes pi's session format:
 a `session` header with the `cwd`, then `id`/`parentId` entries (`message`, `session_info`,
@@ -404,18 +436,42 @@ the sample in herdr-annotate#70. The `presence/<id>.lock` files outlive their se
 not used.
 
 
-## 15. The cursor can roam before selecting (2026-09-18)
+## 15. The cursor can roam before selecting, and list items are blocks (2026-09-18, 2026-12-01)
 
 Keyboard selection always anchored at the selected block's first row, because block mode
 had no row movement: commenting on the seventh bullet of a list meant the mouse. `i` now
 enters roaming: the visual-mode motions move the cursor with nothing selected, `v` anchors
 there, `Esc` (or any block key) returns to block mode.
 
-Two alternatives were rejected. A vim-style `o` that swaps anchor and head inside visual
-mode still forces the selection to start at the top and be shrunk from below. Splitting a
-top-level list into one block per item was built and dropped: it made `j`/`k` + `c` reach a
-bullet directly, but changed rendering (a block gap between every bullet) and the block
-model for everyone, when roaming already reaches any line.
+A vim-style `o` that swaps anchor and head inside visual mode was rejected: it still forces
+the selection to start at the top and be shrunk from below.
+
+Splitting a top-level list into one block per item was first built here and dropped, because
+it changed rendering (a gap row between every bullet). It came back on 2026-12-01 as the
+default, with rendering unchanged:
+
+- **Each item of a top-level list and each term of a definition list is a block.** `j`/`k`
+  step to the next bullet and `c`, `a`, `d` and `x` act on one, as in Plannotator, where a
+  list item is a block of its own. An item keeps the lists nested in it, and a quote stays
+  one block by default. `[ui.blocks]` keeps any kind whole; `--blocks` and
+  `--annotate-block` always use the default, so their indices after a list differ from 0.14.
+- **Rendering is row for row what the whole list draws.** The renderer starts every item on
+  the line after the one before, tight or loose, so items have no gap row between them; an
+  item whose last code block the next item follows keeps the blank row the closing fence
+  leaves; an item of a loose list is drawn loose, though alone it may read as a tight list
+  of one; an ordered item keeps its number in the list. A test compares split and whole
+  output, rows, styles and source cells, over tight, loose and nested lists, code, a table
+  or HTML in an item, ordered and task lists, definition lists and a list in a quote.
+- **`lists = "nested"` cuts the lists in items too.** The whole list is rendered once and
+  its lines dealt out to the items by the source they show; a line that shows none, such
+  as an empty item's bullet, goes with the item it was drawn for, so an empty item owns its
+  bullet row. A nested item starts on its marker's line, wherever the parser opens it.
+- **Saved notes don't move or go missing.** A note's block hint is still the index of the
+  top-level block, whatever the cut. `x`, the rail's highlight and the image keys match a
+  note to every block it covers, not only the block its range starts in, so a note made on
+  a whole list before is found from each of its items.
+
+Roaming stays: it reaches any line, inside an item or a nested list too.
 
 ## 16. Images on a note are local paths under `plannotator_tui` (2026-10-27)
 

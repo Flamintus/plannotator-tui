@@ -122,7 +122,10 @@ impl Anchor {
     /// no place (a general comment, as the web writes it: an empty quote and no lines).
     pub fn on_document(&self) -> bool {
         self.rendered().trim().is_empty()
-            && self.plannotator_tui.as_ref().is_none_or(|extras| extras.quote.trim().is_empty() && extras.place.is_none())
+            && self
+                .plannotator_tui
+                .as_ref()
+                .is_none_or(|extras| extras.quote.trim().is_empty() && extras.place.is_none())
     }
 
     /// The text the web client searches for, whichever key a client wrote.

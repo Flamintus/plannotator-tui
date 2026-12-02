@@ -167,7 +167,7 @@ impl Kept {
                 self.chars.iter().filter(|(_, at)| area.contains(at)).copied().collect();
             let mut anchor = match passage::find(&inside, &doc.source, &quote, 0) {
                 Some(range) => {
-                    let block = doc.block_containing(range.start);
+                    let block = doc.top_block_containing(range.start);
                     let range = SourceRange {
                         start: range.start,
                         end: range.end,
@@ -184,7 +184,7 @@ impl Kept {
         }
         match passage::find(&self.chars, &doc.source, &quote, 0) {
             Some(range) => {
-                let block = doc.block_containing(range.start);
+                let block = doc.top_block_containing(range.start);
                 let range = SourceRange {
                     start: range.start,
                     end: range.end,

@@ -129,11 +129,14 @@ impl App {
                 else {
                     return Ok(());
                 };
-                Pending::source(source.range.clone(), (rendered.first_row, 0))
+                Pending {
+                    has_toolbar: false,
+                    ..Pending::source(source.range.clone(), (rendered.first_row, 0))
+                }
             }
             Unit::Boxed(rows) => {
                 let Some((passage, at)) = self.paragraph_passage(rows.start) else { return Ok(()) };
-                Pending { on: Selected::Passage(passage), at }
+                Pending { on: Selected::Passage(passage), at, has_toolbar: false }
             }
         };
         self.pending = Some(pending);

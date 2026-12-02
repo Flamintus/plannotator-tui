@@ -78,7 +78,8 @@ impl App {
 
     /// The block whose boxes are drawn at document row `row`, and the row of them there.
     pub(super) fn box_row(&self, row: usize) -> Option<(usize, &BoxRow)> {
-        self.box_groups().find_map(|(block, top, rows)| rows.get(row.checked_sub(top)?).map(|drawn| (block, drawn)))
+        self.box_groups()
+            .find_map(|(block, top, rows)| rows.get(row.checked_sub(top)?).map(|drawn| (block, drawn)))
     }
 
     /// The words of the box row at document row `row`, per column, when it shows some and the
@@ -154,11 +155,12 @@ impl App {
         }
     }
 
-    /// The text of document row `row`, for the word motions: the document's as drawn, or a
-    /// box's words one character per column, the box's sides blank.
-    pub(in crate::app) fn row_text(&self, row: usize) -> Option<String> {
+    /// The characters of document row `row`, one per column, for the word motions: the
+    /// document's as drawn, a wide one in each of its columns, or a box's words, the box's sides
+    /// blank.
+    pub(in crate::app) fn row_text(&self, row: usize) -> Option<Vec<char>> {
         if let Some(drawn) = self.open.layout.row(row) {
-            return Some(drawn.line.to_string());
+            return Some(super::super::input::chars_by_column(&drawn.line));
         }
         let said = &self.open.flow.said;
         let shown = |spot: &Option<Spot>| {

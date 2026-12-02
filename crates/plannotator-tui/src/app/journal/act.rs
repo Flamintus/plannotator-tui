@@ -61,7 +61,7 @@ impl App {
     /// keys offer it (`help`).
     fn begin_reply(&mut self) {
         let Some((_, node)) = self.current_thread() else { return };
-        self.compose = super::super::compose::Compose::default();
+        self.compose = crate::ui::compose::Compose::default();
         self.status = None;
         self.mode = Mode::Reply(node.id);
     }

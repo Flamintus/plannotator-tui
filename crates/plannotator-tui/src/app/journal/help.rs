@@ -16,7 +16,7 @@
 //! sent or not (`act::sent`) and Live or not (its view's `live`), a note the journal still
 //! takes changes to (`Store::journal_waits`), its draft to send at once (`tree::now_drafts`),
 //! the fold line selected (`selected_fold`), what `toggle-thread` does here (`fold_keys`), a
-//! draft's words (`words_of_draft`). The labels say what the key does there: `V reopen` on a
+//! draft's words (`words_of_draft`). The labels say what the key does there: `ctrl+r reopen` on a
 //! resolved thread, `L unlive` on a Live one, `f unfold` on a folded box. One effect is one
 //! offer, named by one key (`f fold`), the other keys that do it there acting as its aliases
 //! (the arrow of a fold line). The footer draws each key in the key colour and what it does dim
@@ -67,6 +67,10 @@ const DECIDED: &[Action] = &[
     Action::ToggleThread,
     Action::MoveCursor,
     Action::Visual,
+    // Upstream's whole-rows selection and block marks, which no line under the loop offers yet.
+    Action::VisualLine,
+    Action::LooksGood,
+    Action::Delete,
     Action::Comment,
     Action::Confirm,
     Action::Left,

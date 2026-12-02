@@ -38,6 +38,9 @@ pub(crate) fn feedback(name: &str, entries: &[Entry<'_>], ids: bool) -> String {
         };
         let id = if ids { id_label(&entry.annotation.id) } else { String::new() };
         let _ = writeln!(out, "## Annotation {}{line_label}{id}", i + 1);
+        if let Some(name) = &entry.annotation.author_name {
+            let _ = writeln!(out, "From: {name}");
+        }
         let body = entry.annotation.body.trim();
         match entry.annotation.anchor.kind() {
             Kind::Delete => {

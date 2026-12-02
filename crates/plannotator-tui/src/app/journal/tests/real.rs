@@ -24,7 +24,7 @@ use serde_json::Value;
 
 use super::super::super::App;
 use super::super::super::review_test_support::{RecordingDelivery, draw};
-use super::{last_app, press};
+use super::{last_app, press, press_resolve};
 
 fn open(program: &Path, delivery: &RecordingDelivery) -> App {
     let cli = Cli::new(program).probe().expect("a Plannotator with the review journal");
@@ -115,7 +115,7 @@ fn real_cli_two_rounds_and_a_pane_opened_again() {
     app.poll_journal();
     app.select_block(2);
     press(&mut app, KeyCode::Char('j'));
-    press(&mut app, KeyCode::Char('V'));
+    press_resolve(&mut app);
     press(&mut app, KeyCode::Char('E'));
     let second = delivery.calls.borrow().last().cloned().expect("pasted");
     assert!(second.contains("The person finished round 2."), "{second}");

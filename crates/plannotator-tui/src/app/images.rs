@@ -9,8 +9,8 @@ use anyhow::{Result, bail};
 use plannotator_tui_schema::Provenance;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
-use super::compose::{Compose, ComposeAction};
 use super::{App, Focus, Mode};
+use crate::ui::compose::{Compose, ComposeAction};
 use crate::workspace_paths;
 
 /// Extensions accepted as images, lowercase.
@@ -18,9 +18,10 @@ const IMAGE_EXTENSIONS: [&str; 7] = ["png", "jpg", "jpeg", "gif", "webp", "bmp",
 
 impl App {
     /// The note `attach-image`, `remove-image` and the thread keys act on: the rail's selected
-    /// note; in the document, the thread whose box the cursor is in, at any depth, else the
-    /// selected block's note (the rail's selection when it is in the block), which under the
-    /// review loop the keys do not reach: a comment's keys act in its box (`journal::help`).
+    /// note; in the document, the thread whose box the cursor is in, at any depth, else a note
+    /// on the selected block (the rail's selection when it is on it), one that covers it from a
+    /// block before included, which under the review loop the keys do not reach: a comment's
+    /// keys act in its box (`journal::help`).
     pub(super) fn current_note(&self) -> Option<String> {
         let placed = self.open.store.notes();
         if self.focus == Focus::Rail {
@@ -30,9 +31,7 @@ impl App {
             return Some(id);
         }
         let in_block = |index: &usize| {
-            placed
-                .get(*index)
-                .is_some_and(|p| self.open.doc.block_containing(p.range.start) == Some(self.selected))
+            placed.get(*index).is_some_and(|p| self.open.doc.overlaps(self.selected, p.range))
         };
         let index = Some(self.rail_cursor).filter(in_block).or_else(|| (0..placed.len()).find(in_block))?;
         placed.get(index).map(|p| p.annotation.id.clone())
@@ -68,7 +67,7 @@ impl App {
             // The comment box's new-line key; a path has one line.
             KeyCode::Char('j' | 'J') if key.modifiers.contains(KeyModifiers::CONTROL) => {}
             _ => {
-                if self.compose.handle_key(key) == ComposeAction::Cancel {
+                if self.compose.handle_key(key, self.compose_wrap()) == ComposeAction::Cancel {
                     self.mode = Mode::Browse;
                 }
             }

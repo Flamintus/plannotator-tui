@@ -387,6 +387,7 @@ fn record(id: &str, notes: &[Annotation], view: Option<&ThreadView>) -> Annotati
             kind: Some(kind.to_owned()),
             text: (!note.body.is_empty()).then(|| note.body.clone()),
             original_text: (!note.anchor.original_text.is_empty()).then(|| note.anchor.original_text.clone()),
+            ..AnnotationRecord::default()
         };
     }
     let node = view.and_then(|view| find(&view.threads, id));
@@ -395,5 +396,6 @@ fn record(id: &str, notes: &[Annotation], view: Option<&ThreadView>) -> Annotati
         kind: Some("comment".to_owned()),
         text: node.map(|node| node.text.clone()),
         original_text: node.map(|node| node.place.quote.clone()).filter(|quote| !quote.is_empty()),
+        ..AnnotationRecord::default()
     }
 }

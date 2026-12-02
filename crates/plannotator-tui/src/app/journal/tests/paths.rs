@@ -47,7 +47,10 @@ fn a_files_notes_are_its_reviews_drafts_and_e_ends_a_round_sent_to_the_agents_se
         let state = journal.state.borrow();
         assert_eq!(state.targets[0], ReviewTarget::File { path: file.display().to_string() });
         let path = file.display().to_string();
-        assert_eq!(state.comments[0].on, On::File { path: path.clone(), lines: Some([5, 5]), lines_text: None, text_hash: None });
+        assert_eq!(
+            state.comments[0].on,
+            On::File { path: path.clone(), lines: Some([5, 5]), lines_text: None, text_hash: None }
+        );
         assert_eq!(
             (state.comments[1].on.clone(), state.comments[1].deletion),
             (On::File { path, lines: Some([7, 7]), lines_text: None, text_hash: None }, true)
@@ -157,7 +160,12 @@ fn a_folders_tree_counts_the_reviews_comments_by_file() {
     let other = root.join("docs/b.md");
     std::fs::write(&other, "# B\n\nbee\n").expect("b.md");
     app.tree = Some(crate::tree::Tree::scan(&root.join("docs")).expect("tree"));
-    let on = On::File { path: real_path(&other).display().to_string(), lines: None, lines_text: None, text_hash: None };
+    let on = On::File {
+        path: real_path(&other).display().to_string(),
+        lines: None,
+        lines_text: None,
+        text_hash: None,
+    };
     journal.state.borrow_mut().comments.push(Comment::draft("b1", on, "bee", "Left by an earlier pane."));
     app.review_path_in_journal(Ok(Some((journal.clone(), to()))));
     let status = app.status.clone().unwrap_or_default();
@@ -219,7 +227,12 @@ fn an_approval_carries_every_draft_even_on_a_file_the_agent_removed() {
     let here = file_of(&app).display().to_string();
     {
         let mut state = journal.state.borrow_mut();
-        let mut sent = Comment::draft("c1", On::File { path: here, lines: Some([3, 3]), lines_text: None, text_hash: None }, "one", "Sent.");
+        let mut sent = Comment::draft(
+            "c1",
+            On::File { path: here, lines: Some([3, 3]), lines_text: None, text_hash: None },
+            "one",
+            "Sent.",
+        );
         (sent.draft, sent.send) = (false, Some("snd_0".into()));
         state.comments.push(sent.clone());
         let mut reply = Comment::draft("r1", sent.on.clone(), "", "A reply of mine.");
@@ -263,7 +276,12 @@ fn an_approval_the_journal_does_not_close_keeps_the_window_and_says_so() {
 fn a_folder_opened_on_no_file_of_its_own_sends_its_round_and_counts_it_sent() {
     let journal = Rc::new(StandIn::default());
     let (root, mut app, delivery) = folder_app("placeholder");
-    let on = On::File { path: file_of(&app).display().to_string(), lines: Some([3, 3]), lines_text: None, text_hash: None };
+    let on = On::File {
+        path: file_of(&app).display().to_string(),
+        lines: Some([3, 3]),
+        lines_text: None,
+        text_hash: None,
+    };
     journal.state.borrow_mut().comments.push(Comment::draft("d1", on, "one", "Left before."));
     let source = DocumentSource::new("# docs\n\nNo Markdown file.\n".into(), "docs", true, Provenance::Stdin);
     app.open = Open::new(source, 100, &app.data_dir, &app.project).expect("placeholder");

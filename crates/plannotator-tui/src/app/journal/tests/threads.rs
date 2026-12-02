@@ -10,7 +10,7 @@ use ratatui::crossterm::event::{Event as Input, KeyCode};
 
 use super::super::super::App;
 use super::super::super::review_test_support::{RecordingDelivery, drag_over, draw};
-use super::{loop_app_of, press};
+use super::{loop_app_of, press, press_resolve};
 use crate::journal::stand_in::{Comment, StandIn};
 
 /// The newest reply, a comment `c1` sent on "turns the new checkout off", and the review open
@@ -96,11 +96,11 @@ fn resolve_folds_the_thread_and_opens_it_again() {
     let (mut app, journal) = commented();
     // A comment's keys act in its box, not from its block.
     press(&mut app, KeyCode::Char('j'));
-    press(&mut app, KeyCode::Char('V'));
+    press_resolve(&mut app);
     assert!(journal.state.borrow().comments[0].resolved);
     let screen = draw(&mut app, 80, 30);
     assert!(row_with(&screen, "\" \u{b7} 1 message").contains("Resolved"), "{screen}");
-    press(&mut app, KeyCode::Char('V'));
+    press_resolve(&mut app);
     assert!(!journal.state.borrow().comments[0].resolved);
     assert!(draw(&mut app, 80, 30).contains("Who watches at night?"));
 }
@@ -217,4 +217,56 @@ fn a_folded_threads_bubble_counts_its_replies_rather_than_repeat_them() {
     assert!(screen.contains("\u{2502} 2 messages"), "{screen}");
     assert!(!screen.contains("Nobody yet"), "nor in the bubble: {screen}");
     assert!(screen.contains(" Resolved \u{256e}"), "the bubble's title says so: {screen}");
+}
+
+#[test]
+fn under_the_loop_a_long_document_is_laid_out_whole_before_its_boxes() {
+    let long = format!("{}The last words.\n", "A paragraph.\n\n".repeat(300));
+    let journal = Rc::new(StandIn::default());
+    journal.state.borrow_mut().comments.push(Comment::on_message(
+        "c1",
+        "m2",
+        "The last words",
+        "Why?",
+        false,
+    ));
+    let mut app = super::last_app_with(&[("m2", &long)], true, RecordingDelivery::default());
+    app.review_in_journal(Ok(Some(journal.clone())));
+    app.poll_journal();
+    draw(&mut app, 80, 30);
+    // A row no block holds reads as a box's: none may be a block's still in the background.
+    assert!(app.open.layout.is_complete());
+}
+
+#[test]
+fn a_box_follows_its_list_item_when_the_list_is_joined_and_split_again() {
+    let journal = Rc::new(StandIn::default());
+    journal.state.borrow_mut().comments.push(Comment::on_message("c1", "m2", "two", "Why two?", false));
+    let list = "Intro.\n\n- one\n- two\n- three\n\nAfter.\n";
+    let mut app = super::last_app_with(&[("m2", list)], true, RecordingDelivery::default());
+    app.review_in_journal(Ok(Some(journal.clone())));
+    app.poll_journal();
+    let box_after = |app: &mut App| {
+        let screen = draw(app, 70, 30);
+        let rows: Vec<&str> = screen.lines().collect();
+        let row = |needle: &str| rows.iter().position(|row| row.contains(needle)).expect(needle);
+        (row("\u{256d}") > row("\u{2219} two"), row("\u{256d}") > row("\u{2219} three"))
+    };
+    // Each item is a block: the box is under its own item, before the next one.
+    assert_eq!(box_after(&mut app), (true, false));
+    app.select_block(2);
+    press(&mut app, KeyCode::Char('J'));
+    assert_eq!(box_after(&mut app), (true, true), "under the whole list once it is one block");
+    press(&mut app, KeyCode::Char('K'));
+    assert_eq!(box_after(&mut app), (true, false), "under its item again");
+}
+
+#[test]
+fn under_the_loop_a_line_of_the_document_takes_no_block_mark_nor_rows_selection() {
+    let (mut app, journal) = commented();
+    for key in ['a', 'd', 'V'] {
+        press(&mut app, KeyCode::Char(key));
+    }
+    assert_eq!(journal.state.borrow().comments.len(), 1, "no note written");
+    assert!(app.selection.is_none() && app.pending.is_none());
 }

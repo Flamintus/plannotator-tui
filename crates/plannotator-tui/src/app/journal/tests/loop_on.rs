@@ -10,7 +10,7 @@ use ratatui::crossterm::event::KeyCode;
 
 use super::super::super::Mode;
 use super::super::super::review_test_support::RecordingDelivery;
-use super::{last_app, loop_app, loop_app_of, press, writes};
+use super::{last_app, loop_app, loop_app_of, press, press_resolve, writes};
 use crate::journal::stand_in::StandIn;
 
 #[test]
@@ -22,9 +22,10 @@ fn with_the_loop_off_last_is_what_it_always_was() {
     assert_eq!(app.status, None, "nothing said");
     app.add_quote_annotation("We ship", Kind::Comment, "Why Friday?".into()).expect("note");
     app.select_block(2);
-    for key in ['C', 'V', 'f', 's', 'L'] {
+    for key in ['C', 'f', 's', 'L'] {
         press(&mut app, KeyCode::Char(key));
     }
+    press_resolve(&mut app);
     assert_eq!((app.mode == Mode::Browse, app.status.as_deref()), (true, None), "the thread keys are inert");
     press(&mut app, KeyCode::Char('E'));
     let pasted = delivery.calls.borrow().clone();

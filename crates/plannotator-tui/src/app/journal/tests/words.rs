@@ -11,8 +11,8 @@ use ratatui::crossterm::event::{Event as Input, KeyCode};
 
 use super::super::super::review_test_support::{drag, drag_over, draw, on_screen};
 use super::super::super::{App, Mode};
-use super::press;
 use super::threads::{commented, reply_with};
+use super::{press, press_resolve};
 use crate::journal::stand_in::{Comment, StandIn};
 
 /// `commented`, the agent's reply `text` under c1, drawn once.
@@ -42,7 +42,8 @@ fn a_passage_selected_in_a_reply_in_its_box_takes_a_sub_thread_on_it() {
     let (mut app, journal) = answered("Use the admin panel. The panel is new.");
     let screen = draw(&mut app, 80, 30);
     drag_over(&mut app, &screen, "panel", 1);
-    let footer = draw(&mut app, 80, 30).lines().last().unwrap_or_default().to_owned();
+    let screen = draw(&mut app, 80, 30);
+    let footer = screen.lines().rev().take(2).collect::<Vec<_>>().join("\n");
     let toolbar = ["looks good", "c comment", "d delete"];
     assert!(toolbar.iter().all(|kind| footer.contains(kind)), "the document's toolbar: {footer}");
     sub_thread_with(&mut app, "Which panel?");
@@ -134,7 +135,7 @@ fn the_thread_keys_act_on_the_box_the_cursor_is_in() {
     let screen = draw(&mut app, 80, 40);
     let bob = on_screen(&screen, "Bob", 0);
     drag(&mut app, bob, bob);
-    press(&mut app, KeyCode::Char('V'));
+    press_resolve(&mut app);
     let state = journal.state.borrow();
     let resolved = |id: &str| state.comments.iter().any(|comment| comment.id == id && comment.resolved);
     assert!(resolved("c2") && !resolved("c1"), "the box clicked in, not the block's first: {screen}");
@@ -159,7 +160,7 @@ fn a_waiting_passage_follows_its_words_and_goes_when_they_fold() {
     let row = usize::from(row - app.geometry.doc.y) + app.scroll;
     assert!(after.0 > before.0 && after.0 == row, "{before:?} {after:?}: {screen}");
     // Resolved, the thread folds: its words are gone, and the passage with them.
-    press(&mut app, KeyCode::Char('V'));
+    press_resolve(&mut app);
     draw(&mut app, 80, 40);
     assert!(app.pending.is_none(), "{:?}", app.pending);
 }

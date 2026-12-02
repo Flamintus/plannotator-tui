@@ -6,8 +6,8 @@
 //! their passages' order; the edit of a note (`Mode::Edit`), a draft's, is in its box in place of
 //! its words. While it is typed, that box is drawn open, and so is every box holding it, with
 //! the field in it: a box in the box, the compose box's title at its head, its words as many rows
-//! as they take, up to the compose box's (`compose::ROWS`), past which they scroll as there, a
-//! blank row above and below it. The field takes its rows in the flow as a message does, so what
+//! as they take, up to the compose box's (`ui::compose::content_rows`), past which they scroll
+//! as there, a blank row above and below it. The field takes its rows in the flow as a message does, so what
 //! is under it moves down, and the view follows it; its words and the cursor are drawn over its
 //! rows each frame, as the selection is over the boxes' words. Folding by hand is kept: once it
 //! is saved or cancelled, each box is drawn as it was. A box too narrow to draw (its folded line

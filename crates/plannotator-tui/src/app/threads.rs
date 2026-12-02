@@ -187,9 +187,11 @@ impl Flow {
         let mut said = Vec::new();
         // The comments on the whole document first, above the first block: a blank row above
         // each and one below the last, before the block.
-        let general = threads.iter().filter(|(_, thread)| thread.top).map(|(_, thread)| Under::Thread(thread));
+        let general =
+            threads.iter().filter(|(_, thread)| thread.top).map(|(_, thread)| Under::Thread(thread));
         let top = spaced(general, width, &mut said, false);
-        let under_blocks: Vec<(usize, Thread)> = threads.iter().filter(|(_, thread)| !thread.top).cloned().collect();
+        let under_blocks: Vec<(usize, Thread)> =
+            threads.iter().filter(|(_, thread)| !thread.top).cloned().collect();
         let mut rows: Vec<(usize, Vec<BoxRow>)> = Vec::new();
         for group in under_blocks.chunk_by(|(one, _), (other, _)| one == other) {
             let Some((block, _)) = group.first() else { continue };
@@ -225,6 +227,11 @@ impl App {
     /// nothing changed this compares the threads and wraps nothing.
     pub(super) fn sync_threads(&mut self) {
         let mut threads = self.journal_threads().unwrap_or_default();
+        // A row no block holds is a box's here: every block is laid out first, none of them left
+        // to the background (`DocLayout::start`), so no row of a block still coming reads as one.
+        if !threads.is_empty() {
+            self.open.layout.finish();
+        }
         let kept = self.kept_at_cursor();
         let typing = self.typing().map(|target| (target, self.compose_titles()));
         let compose = &self.compose;
@@ -236,7 +243,7 @@ impl App {
                     place,
                     title: title.clone(),
                     keys: keys.clone(),
-                    rows: compose.rows(words),
+                    rows: crate::ui::compose::content_rows(compose, words),
                 };
                 thread.typing(target, open.layout.width, &field);
             }
