@@ -21,6 +21,7 @@ pub(crate) enum Action {
     Right,
     WordForward,
     WordBack,
+    WordEnd,
     LineStart,
     LineEnd,
     PageDown,
@@ -40,6 +41,8 @@ pub(crate) enum Action {
     OpenInEditor,
     PickMessage,
     QuickOpen,
+    /// Choose which agent Send goes to: a Pi session or a Herdr agent (`docs/spec-pi-link.md`).
+    PickTarget,
     ReviewMenu,
     ResendAll,
     FinishReview,
@@ -51,6 +54,7 @@ pub(crate) enum Action {
     AttachImage,
     RemoveImage,
     Visual,
+    VisualLine,
     MoveCursor,
     Comment,
     ClearBlock,
@@ -60,17 +64,105 @@ pub(crate) enum Action {
     /// Copy the waiting selection to the clipboard.
     #[serde(rename = "copy")]
     CopySelection,
+    /// Copy the selected lines of the code review's diff. Its own action, so the keys a
+    /// config gave the diff before it existed keep their meaning; it takes `copy`'s keys
+    /// when only those are set.
+    CopyLines,
     Yes,
     No,
+    // Code review (`plannotator-tui review`).
+    /// Suggest replacement code for the selected new-side lines.
+    Suggest,
+    /// Comment on the whole file under the cursor.
+    FileComment,
+    /// Comment on the whole change: a review-level note on no file.
+    ChangeComment,
+    NextHunk,
+    PreviousHunk,
+    NextFile,
+    PreviousFile,
+    /// Split or unified diff.
+    ToggleLayout,
+    ToggleWrap,
+    /// Hide the code review's changes that only touch whitespace, or show them again.
+    ToggleWhitespace,
+    /// Show the diff's file list and move to it, or close it from there.
+    ToggleFiles,
+    /// Filter the code review's file list by name.
+    FilterFiles,
+    /// Pick the kinds of file the code review shows: code, tests, docs, config, generated.
+    FilterKinds,
+    /// Hide the files marked viewed from the code review, or show them again.
+    HideViewed,
+    /// Mark the file under the cursor viewed, or not (`docs/spec-review-progress.md`).
+    ToggleViewed,
+    /// The next or previous file not marked viewed, wrapping around.
+    NextUnviewed,
+    PreviousUnviewed,
+    Help,
+    /// The reading column, by eight columns.
+    NarrowColumn,
+    WidenColumn,
+    /// The code review's file list, by four columns. Its own action, so a config that gave
+    /// `<` or `>` to a code review key before the list existed keeps the reading column's.
+    NarrowFiles,
+    WidenFiles,
+    /// The code review's notes panel, by four columns.
+    NarrowNotes,
+    WidenNotes,
+    /// The whole file under the cursor as it is now, or back to the diff.
+    WholeFile,
+    /// The whole file as it was before the change (its base), or back to the diff.
+    WholeBase,
+    /// Hide the notes rail, or show it again, in the document and in the code review.
+    ToggleNotes,
+    /// Find text in the open document.
+    Search,
+    /// The next or previous match of the last search, wrapping at either end.
+    NextMatch,
+    PreviousMatch,
+    /// Search for the identifier on the line and go to its definition.
+    GoToDefinition,
+    /// Back to the place before a jump, and forward again.
+    JumpBack,
+    JumpForward,
+    /// The code review's diff settings: layout, wrap, line numbers, colours, split ratio.
+    DiffSettings,
+    /// Move the line between a split diff's sides left or right: less or more of the old side.
+    SplitLeft,
+    SplitRight,
+    /// Pick what the code review shows: uncommitted, unstaged or staged changes, the branch,
+    /// or one of the recent commits.
+    PickChanges,
+    /// Post the notes to the pull request on GitHub as one review, after a summary.
+    PostToGithub,
+    /// Mark the commit under the change picker's cursor, or unmark it: Enter then reviews
+    /// the commits from the first mark to the last as one review.
+    MarkCommit,
+    /// Make the list, quote, definition list or table the selected block is part of one
+    /// block, for this session.
+    JoinBlock,
+    /// Split the selected list, quote, definition list or table into its items, for this
+    /// session.
+    SplitBlock,
 }
 
 use Action::{
-    Approve, Archive, AttachImage, Back, Bottom, ClearAll, ClearBlock, Comment, Confirm, CopySelection,
-    CycleFocus, Delete, Down, Edit, FinishReview, Interrupt, Left, LineEnd, LineStart, LooksGood, MoveCursor,
-    No, OpenInEditor, PageDown, PageUp, PickMessage, QuickOpen, Quit, Reload, Remove, RemoveImage, ResendAll,
-    ReviewMenu, Right, Send, SendAndClose, ToggleHidden, ToggleTree, Top, UndoFinish, Up, Visual, WordBack,
-    WordForward, Yes,
+    Approve, Archive, AttachImage, Back, Bottom, ClearAll, ClearBlock, Comment, Confirm, CopyLines,
+    CopySelection, CycleFocus, Delete, Down, Edit, FinishReview, Interrupt, Left, LineEnd, LineStart,
+    LooksGood, MoveCursor, No, OpenInEditor, PageDown, PageUp, PickMessage, PickTarget, QuickOpen, Quit,
+    Reload, Remove, RemoveImage, ResendAll, ReviewMenu, Right, Send, SendAndClose, ToggleHidden, ToggleTree,
+    Top, UndoFinish, Up, Visual, VisualLine, WordBack, WordEnd, WordForward, Yes,
 };
+use Action::{
+    ChangeComment, FileComment, Help, NextFile, NextHunk, NextMatch, NextUnviewed, PreviousFile,
+    PreviousHunk, PreviousMatch, PreviousUnviewed, Search, Suggest, ToggleFiles, ToggleLayout, ToggleViewed,
+    ToggleWrap, WholeBase, WholeFile,
+};
+use Action::{DiffSettings, MarkCommit, PickChanges, PostToGithub, SplitLeft, SplitRight, ToggleWhitespace};
+use Action::{FilterFiles, FilterKinds, GoToDefinition, HideViewed, JumpBack, JumpForward};
+use Action::{JoinBlock, SplitBlock};
+use Action::{NarrowColumn, NarrowFiles, NarrowNotes, ToggleNotes, WidenColumn, WidenFiles, WidenNotes};
 
 /// Browsing, before the focused pane gets the key.
 pub(crate) const GLOBAL: &[Action] = &[
@@ -90,6 +182,8 @@ pub(crate) const GLOBAL: &[Action] = &[
     OpenInEditor,
     QuickOpen,
     PickMessage,
+    PickTarget,
+    ToggleNotes,
 ];
 pub(crate) const TREE: &[Action] = &[Down, Up, Confirm, Right, ToggleHidden, Back];
 pub(crate) const RAIL: &[Action] = &[Down, Up, Confirm, Edit, Remove, AttachImage, RemoveImage, Back];
@@ -97,6 +191,7 @@ pub(crate) const RAIL: &[Action] = &[Down, Up, Confirm, Edit, Remove, AttachImag
 pub(crate) const DOCUMENT: &[Action] = &[
     Back,
     Visual,
+    VisualLine,
     MoveCursor,
     Down,
     Up,
@@ -112,11 +207,22 @@ pub(crate) const DOCUMENT: &[Action] = &[
     ClearAll,
     AttachImage,
     RemoveImage,
+    NarrowColumn,
+    WidenColumn,
+    Search,
+    NextMatch,
+    PreviousMatch,
+    JoinBlock,
+    SplitBlock,
 ];
+/// Marking the selected block, tried only when no `DOCUMENT` action claims the key. They sit
+/// outside `SHARED` so a config that gave `a` or `d` to a document action keeps loading.
+pub(crate) const BLOCK_MARKS: &[Action] = &[LooksGood, Delete];
 /// Cursor motions, in visual mode and while moving the cursor (`move-cursor`).
-pub(crate) const MOTION: &[Action] = &[Left, Right, Down, Up, WordForward, WordBack, LineStart, LineEnd];
+pub(crate) const MOTION: &[Action] =
+    &[Left, Right, Down, Up, WordForward, WordBack, WordEnd, LineStart, LineEnd];
 /// While a keyboard selection grows; any other key is a motion.
-pub(crate) const VISUAL: &[Action] = &[Back, Confirm, Visual];
+pub(crate) const VISUAL: &[Action] = &[Back, Confirm, Visual, VisualLine];
 /// While a finished selection waits for its kind.
 pub(crate) const TOOLBAR: &[Action] = &[LooksGood, Comment, Delete, CopySelection];
 pub(crate) const CONFIRM_QUIT: &[Action] = &[Yes, Confirm, No, Back];
@@ -125,8 +231,137 @@ pub(crate) const CONFIRM_QUIT: &[Action] = &[Yes, Confirm, No, Back];
 pub(crate) const CONFIRM_CLEAR: &[Action] = &[Yes, No, Back];
 pub(crate) const MENU: &[Action] =
     &[Down, Up, Confirm, Back, ReviewMenu, Interrupt, ResendAll, FinishReview, UndoFinish, Archive];
-pub(crate) const PICK: &[Action] = &[Down, Up, Confirm, Back, Quit];
+pub(crate) const PICK: &[Action] = &[Down, Up, PageDown, PageUp, Top, Bottom, Confirm, Back, Quit];
+/// The agent picker: up and down as in the message picker; `pick-target` again closes it.
+pub(crate) const PICK_TARGET: &[Action] = &[Down, Up, Confirm, Back, PickTarget, Interrupt];
 pub(crate) const ARCHIVE: &[Action] = &[Down, Up, Confirm, Back, Archive, Quit, Interrupt];
+
+/// A code review, before the focused pane gets the key.
+pub(crate) const REVIEW_GLOBAL: &[Action] = &[
+    Quit,
+    Interrupt,
+    CycleFocus,
+    Send,
+    SendAndClose,
+    ReviewMenu,
+    ResendAll,
+    FinishReview,
+    UndoFinish,
+    ChangeComment,
+    PostToGithub,
+    Reload,
+    PickTarget,
+    Help,
+    ToggleNotes,
+    NarrowNotes,
+    WidenNotes,
+    DiffSettings,
+    PickChanges,
+];
+/// The diff. `left` and `right` pick the old and the new side.
+pub(crate) const DIFF: &[Action] = &[
+    Back,
+    Visual,
+    VisualLine,
+    Comment,
+    Suggest,
+    FileComment,
+    Down,
+    Up,
+    PageDown,
+    PageUp,
+    Top,
+    Bottom,
+    NextHunk,
+    PreviousHunk,
+    NextFile,
+    PreviousFile,
+    Left,
+    Right,
+    ToggleLayout,
+    ToggleWrap,
+    ToggleWhitespace,
+    ToggleFiles,
+    FilterFiles,
+    FilterKinds,
+    HideViewed,
+    ToggleViewed,
+    NextUnviewed,
+    PreviousUnviewed,
+    WholeFile,
+    WholeBase,
+    GoToDefinition,
+    JumpBack,
+    JumpForward,
+    NarrowFiles,
+    WidenFiles,
+    SplitLeft,
+    SplitRight,
+    Confirm,
+    CopyLines,
+];
+/// The code review's file list.
+pub(crate) const FILES: &[Action] = &[
+    Down,
+    Up,
+    PageDown,
+    PageUp,
+    Top,
+    Bottom,
+    Confirm,
+    Back,
+    Left,
+    Right,
+    ToggleFiles,
+    FilterFiles,
+    FilterKinds,
+    HideViewed,
+    ToggleViewed,
+    NarrowFiles,
+    WidenFiles,
+];
+/// The kind picker over the file list; Space turns a row on or off.
+pub(crate) const KINDS: &[Action] = &[Down, Up, Confirm, Back, FilterKinds, Interrupt];
+/// The code review's notes rail.
+pub(crate) const NOTES: &[Action] = &[Down, Up, Confirm, Edit, Remove, Back];
+pub(crate) const REVIEW_MENU: &[Action] = &[
+    Down,
+    Up,
+    Confirm,
+    Back,
+    ReviewMenu,
+    Interrupt,
+    ChangeComment,
+    PostToGithub,
+    ResendAll,
+    FinishReview,
+    UndoFinish,
+];
+/// The summary before a post to GitHub: `left`/`right` choose the verdict, `confirm` posts,
+/// `back` cancels.
+pub(crate) const POST_REVIEW: &[Action] = &[Left, Right, Confirm, Back, Interrupt];
+/// The code review's diff settings: up and down pick a setting, left and right change it,
+/// Enter (and Space) moves it on; the settings key again closes the menu.
+pub(crate) const SETTINGS: &[Action] = &[Down, Up, Left, Right, Confirm, Back, DiffSettings, Interrupt];
+/// The change picker (`pick-changes`, or `review --pick`): `pick-changes` again closes it.
+pub(crate) const PICK_CHANGES: &[Action] = &[
+    Down,
+    Up,
+    PageDown,
+    PageUp,
+    Top,
+    Bottom,
+    Confirm,
+    Back,
+    Reload,
+    Help,
+    PickChanges,
+    MarkCommit,
+    Quit,
+    Interrupt,
+];
+/// The code review's key help: the motions scroll it when it does not fit; the rest close it.
+pub(crate) const HELP: &[Action] = &[Back, Help, Quit, Interrupt, Down, Up, PageDown, PageUp];
 
 /// Contexts that read the same keypress: the global keys come first while browsing, and
 /// roaming tries the motions before the document's own keys.
@@ -142,10 +377,19 @@ const SHARED: &[&[&[Action]]] = &[
     &[MENU],
     &[PICK],
     &[ARCHIVE],
+    &[REVIEW_GLOBAL, DIFF],
+    &[REVIEW_GLOBAL, NOTES],
+    &[REVIEW_GLOBAL, FILES],
+    &[KINDS],
+    &[REVIEW_MENU],
+    &[POST_REVIEW],
+    &[SETTINGS],
+    &[PICK_CHANGES],
+    &[HELP],
 ];
 
 /// Named keys, spelled as the config file writes them.
-const NAMED: [(&str, KeyCode); 13] = [
+const NAMED: [(&str, KeyCode); 14] = [
     ("Up", KeyCode::Up),
     ("Down", KeyCode::Down),
     ("Left", KeyCode::Left),
@@ -159,6 +403,7 @@ const NAMED: [(&str, KeyCode); 13] = [
     ("Tab", KeyCode::Tab),
     ("Delete", KeyCode::Delete),
     ("Backspace", KeyCode::Backspace),
+    ("Space", KeyCode::Char(' ')),
 ];
 
 /// One binding: a character or a named key, optionally with Ctrl.
@@ -181,16 +426,26 @@ const fn named(code: KeyCode) -> Key {
 }
 
 impl Key {
-    /// A plain binding ignores modifiers, as a shifted letter arrives with Shift set; a Ctrl
-    /// binding needs Ctrl alone.
+    /// A Ctrl binding needs Ctrl alone. A plain binding allows Shift, as a shifted letter
+    /// arrives with Shift set, but not Ctrl; Ctrl with Alt still counts as plain, because
+    /// Windows reports `AltGr` that way and `AltGr` types ordinary characters.
+    /// A terminal that reports Shift+e as `e` with Shift (a kitty `CSI 101;2u`) means `E`.
     fn matches(self, key: &KeyEvent) -> bool {
-        self.code == key.code && (!self.ctrl || key.modifiers == KeyModifiers::CONTROL)
+        let ctrl_or_alt = key.modifiers & (KeyModifiers::CONTROL | KeyModifiers::ALT);
+        let held_ctrl = ctrl_or_alt == KeyModifiers::CONTROL;
+        let code = match key.code {
+            KeyCode::Char(c) if c.is_ascii_lowercase() && key.modifiers.contains(KeyModifiers::SHIFT) => {
+                KeyCode::Char(c.to_ascii_uppercase())
+            }
+            code => code,
+        };
+        self.code == code && if self.ctrl { key.modifiers == KeyModifiers::CONTROL } else { !held_ctrl }
     }
 
-    /// How the in-app hints spell the key: `j`, `G`, `enter`, `ctrl+d`.
+    /// How the in-app hints spell the key: `j`, `G`, `enter`, `space`, `ctrl+d`.
     fn hint(self) -> String {
         match self.code {
-            KeyCode::Char(_) => self.to_string(),
+            KeyCode::Char(c) if c != ' ' => self.to_string(),
             _ => self.to_string().to_lowercase(),
         }
     }
@@ -249,6 +504,7 @@ const DEFAULTS: &[(Action, &[Key])] = &[
     (Right, &[ch('l'), named(KeyCode::Right)]),
     (WordForward, &[ch('w')]),
     (WordBack, &[ch('b')]),
+    (WordEnd, &[ch('e')]),
     (LineStart, &[ch('0'), named(KeyCode::Home)]),
     (LineEnd, &[ch('$'), named(KeyCode::End)]),
     (PageDown, &[ctrl('d'), named(KeyCode::PageDown)]),
@@ -268,6 +524,7 @@ const DEFAULTS: &[(Action, &[Key])] = &[
     (OpenInEditor, &[ch('o')]),
     (PickMessage, &[ch('p')]),
     (QuickOpen, &[ctrl('p')]),
+    (PickTarget, &[ch('P')]),
     (ReviewMenu, &[ch('m')]),
     (ResendAll, &[ch('R')]),
     (FinishReview, &[ch('F')]),
@@ -279,6 +536,7 @@ const DEFAULTS: &[(Action, &[Key])] = &[
     (AttachImage, &[ch('I')]),
     (RemoveImage, &[ch('D')]),
     (Visual, &[ch('v')]),
+    (VisualLine, &[ch('V')]),
     (MoveCursor, &[ch('i')]),
     (Comment, &[ch('c')]),
     (ClearBlock, &[ch('x')]),
@@ -286,13 +544,111 @@ const DEFAULTS: &[(Action, &[Key])] = &[
     (LooksGood, &[ch('a')]),
     (Delete, &[ch('d')]),
     (CopySelection, &[ch('y')]),
+    (CopyLines, &[ch('y')]),
     (Yes, &[ch('y'), ch('Y')]),
     (No, &[ch('n'), ch('N')]),
+    (Suggest, &[ch('s')]),
+    (FileComment, &[ch('C')]),
+    (ChangeComment, &[ch('M')]),
+    (NextHunk, &[ch(']')]),
+    (PreviousHunk, &[ch('[')]),
+    (NextFile, &[ch('n')]),
+    (PreviousFile, &[ch('N')]),
+    (ToggleLayout, &[ch('u')]),
+    (ToggleWrap, &[ch('w')]),
+    (ToggleWhitespace, &[ch('W')]),
+    (ToggleFiles, &[ch('f')]),
+    (FilterFiles, &[ch('/')]),
+    (FilterKinds, &[ch('t')]),
+    (HideViewed, &[ch('H')]),
+    (ToggleViewed, &[ch('x')]),
+    // `n` with Ctrl: the next file, skipping viewed ones. Ctrl+Shift+N reaches most
+    // terminals as Ctrl+N, so the backward jump has no default key.
+    (NextUnviewed, &[ctrl('n')]),
+    (PreviousUnviewed, &[]),
+    (Help, &[ch('?')]),
+    (NarrowColumn, &[ch('<')]),
+    (WidenColumn, &[ch('>')]),
+    (NarrowFiles, &[ch('<')]),
+    (WidenFiles, &[ch('>')]),
+    (NarrowNotes, &[ch('}')]),
+    (WidenNotes, &[ch('{')]),
+    (WholeFile, &[ch('o')]),
+    (WholeBase, &[ch('O')]),
+    (ToggleNotes, &[ch('z')]),
+    (Search, &[ch('/')]),
+    (NextMatch, &[ch('n')]),
+    (PreviousMatch, &[ch('N')]),
+    (GoToDefinition, &[ch('d')]),
+    (JumpBack, &[ctrl('o')]),
+    // Ctrl+I is Tab in terminals that do not tell them apart; there `cycle-focus` gets it.
+    (JumpForward, &[ctrl('i')]),
+    (DiffSettings, &[ch(',')]),
+    (SplitLeft, &[ch('(')]),
+    (SplitRight, &[ch(')')]),
+    (PickChanges, &[ch('p')]),
+    // G for GitHub; free in every code review context.
+    (PostToGithub, &[ctrl('g')]),
+    (MarkCommit, &[ch(' ')]),
+    // Vim's J joins lines; K is beside it.
+    (JoinBlock, &[ch('J')]),
+    (SplitBlock, &[ch('K')]),
 ];
 
-/// Actions added after configs were written: `approve` (live only in a gated review) and
-/// `copy` (on a waiting selection).
-const LATE: &[Action] = &[Approve, CopySelection];
+/// Actions added after configs were written: `approve` (live only in a gated review), `copy`
+/// (on a waiting selection), `word-end`, `visual-line`, the code review's own, the reading
+/// column's, `toggle-notes` and search. The newest come first (`join-block` and
+/// `split-block`, then `mark-commit`, then `post-to-github`, then `pick-changes`, then
+/// `toggle-whitespace`, then `diff-settings`, `split-left` and `split-right`, then
+/// `copy-lines`), so they yield a key before an older action does.
+const LATE: &[Action] = &[
+    JoinBlock,
+    SplitBlock,
+    MarkCommit,
+    PostToGithub,
+    PickChanges,
+    ToggleWhitespace,
+    DiffSettings,
+    SplitLeft,
+    SplitRight,
+    CopyLines,
+    Approve,
+    CopySelection,
+    WordEnd,
+    VisualLine,
+    Suggest,
+    FileComment,
+    NextHunk,
+    PreviousHunk,
+    NextFile,
+    PreviousFile,
+    ToggleLayout,
+    ToggleWrap,
+    ToggleFiles,
+    FilterFiles,
+    FilterKinds,
+    HideViewed,
+    ToggleViewed,
+    NextUnviewed,
+    PreviousUnviewed,
+    Help,
+    ChangeComment,
+    NarrowColumn,
+    WidenColumn,
+    NarrowFiles,
+    WidenFiles,
+    NarrowNotes,
+    WidenNotes,
+    WholeFile,
+    WholeBase,
+    ToggleNotes,
+    Search,
+    NextMatch,
+    PreviousMatch,
+    GoToDefinition,
+    JumpBack,
+    JumpForward,
+];
 
 /// The keys bound to each action. A `[keys]` entry replaces that action's keys and leaves the
 /// others at their defaults; an empty list unbinds the action.
@@ -311,13 +667,18 @@ impl<'de> Deserialize<'de> for Keymap {
         let entries = BTreeMap::<Action, Vec<Key>>::deserialize(deserializer)?;
         let user_keys: Vec<Key> = entries.values().flatten().copied().collect();
         let unset: Vec<Action> = LATE.iter().copied().filter(|late| !entries.contains_key(late)).collect();
+        // Copying in the diff follows the keys a config gave `copy`, unless it says otherwise.
+        let copy = entries.get(&CopySelection).filter(|_| !entries.contains_key(&CopyLines)).cloned();
         keymap.0.extend(entries);
+        if let Some(keys) = copy {
+            keymap.0.insert(CopyLines, keys);
+        }
         // Their default keys yield to a config that gives those keys to another action, so
         // a config that loaded before they existed still loads.
         for late in unset {
             let taken =
                 keymap.0.get(&late).is_some_and(|keys| keys.iter().any(|key| user_keys.contains(key)));
-            if taken && keymap.check().is_err() {
+            if taken && keymap.clashes(late) {
                 keymap.0.insert(late, Vec::new());
             }
         }
@@ -327,16 +688,9 @@ impl<'de> Deserialize<'de> for Keymap {
 }
 
 impl Keymap {
-    /// The first action in `context` bound to `key`. A plain binding also matches the key
-    /// with Ctrl held, so an exact Ctrl binding is tried first: `page-up = ["ctrl+k"]` must
-    /// not lose `ctrl+k` to `up`'s plain `k` just because `up` comes first.
+    /// The first action in `context` bound to `key`.
     pub(crate) fn action(&self, key: &KeyEvent, context: &[Action]) -> Option<Action> {
-        let exact_ctrl = |action| self.keys(action).iter().any(|k| k.ctrl && k.matches(key));
-        context
-            .iter()
-            .copied()
-            .find(|&action| exact_ctrl(action))
-            .or_else(|| context.iter().copied().find(|&action| self.is(action, key)))
+        context.iter().copied().find(|&action| self.is(action, key))
     }
 
     pub(crate) fn is(&self, action: Action, key: &KeyEvent) -> bool {
@@ -346,6 +700,15 @@ impl Keymap {
     /// The action's first key as the hints spell it; empty when it is unbound.
     pub(crate) fn hint(&self, action: Action) -> String {
         self.keys(action).first().map(|key| key.hint()).unwrap_or_default()
+    }
+
+    /// The action's first key that no action of `context` takes, as the hints spell it;
+    /// empty when there is none.
+    #[cfg_attr(not(unix), allow(dead_code, reason = "only the code review, Unix-only, asks"))]
+    pub(crate) fn hint_besides(&self, action: Action, context: &[Action]) -> String {
+        let taken =
+            |key: &Key| context.iter().any(|&other| other != action && self.keys(other).contains(key));
+        self.keys(action).iter().find(|key| !taken(key)).map(|key| key.hint()).unwrap_or_default()
     }
 
     /// `key label` for a hint line, or nothing when the action is unbound, so an unbound
@@ -362,6 +725,18 @@ impl Keymap {
 
     fn keys(&self, action: Action) -> &[Key] {
         self.0.get(&action).map_or(&[], Vec::as_slice)
+    }
+
+    /// Whether one of `action`'s keys means another action where both read the keypress.
+    fn clashes(&self, action: Action) -> bool {
+        SHARED.iter().any(|contexts| {
+            let actions: Vec<Action> = contexts.iter().copied().flatten().copied().collect();
+            actions.contains(&action)
+                && self
+                    .keys(action)
+                    .iter()
+                    .any(|key| actions.iter().any(|&other| other != action && self.keys(other).contains(key)))
+        })
     }
 
     /// No key may mean two actions where both read the same keypress.
@@ -399,6 +774,7 @@ impl Action {
             Self::Right => "right",
             Self::WordForward => "word-forward",
             Self::WordBack => "word-back",
+            Self::WordEnd => "word-end",
             Self::LineStart => "line-start",
             Self::LineEnd => "line-end",
             Self::PageDown => "page-down",
@@ -418,6 +794,7 @@ impl Action {
             Self::OpenInEditor => "open-in-editor",
             Self::PickMessage => "pick-message",
             Self::QuickOpen => "quick-open",
+            Self::PickTarget => "pick-target",
             Self::ReviewMenu => "review-menu",
             Self::ResendAll => "resend-all",
             Self::FinishReview => "finish-review",
@@ -429,6 +806,7 @@ impl Action {
             Self::AttachImage => "attach-image",
             Self::RemoveImage => "remove-image",
             Self::Visual => "visual",
+            Self::VisualLine => "visual-line",
             Self::MoveCursor => "move-cursor",
             Self::Comment => "comment",
             Self::ClearBlock => "clear-block",
@@ -436,8 +814,50 @@ impl Action {
             Self::LooksGood => "looks-good",
             Self::Delete => "delete",
             Self::CopySelection => "copy",
+            Self::CopyLines => "copy-lines",
             Self::Yes => "yes",
             Self::No => "no",
+            Self::Suggest => "suggest",
+            Self::FileComment => "file-comment",
+            Self::ChangeComment => "change-comment",
+            Self::NextHunk => "next-hunk",
+            Self::PreviousHunk => "previous-hunk",
+            Self::NextFile => "next-file",
+            Self::PreviousFile => "previous-file",
+            Self::ToggleLayout => "toggle-layout",
+            Self::ToggleWrap => "toggle-wrap",
+            Self::ToggleWhitespace => "toggle-whitespace",
+            Self::ToggleFiles => "toggle-files",
+            Self::FilterFiles => "filter-files",
+            Self::FilterKinds => "filter-kinds",
+            Self::HideViewed => "hide-viewed",
+            Self::ToggleViewed => "toggle-viewed",
+            Self::NextUnviewed => "next-unviewed",
+            Self::PreviousUnviewed => "previous-unviewed",
+            Self::Help => "help",
+            Self::NarrowColumn => "narrow-column",
+            Self::WidenColumn => "widen-column",
+            Self::NarrowFiles => "narrow-files",
+            Self::WidenFiles => "widen-files",
+            Self::NarrowNotes => "narrow-notes",
+            Self::WidenNotes => "widen-notes",
+            Self::WholeFile => "whole-file",
+            Self::WholeBase => "whole-base",
+            Self::ToggleNotes => "toggle-notes",
+            Self::Search => "search",
+            Self::NextMatch => "next-match",
+            Self::PreviousMatch => "previous-match",
+            Self::GoToDefinition => "go-to-definition",
+            Self::JumpBack => "jump-back",
+            Self::JumpForward => "jump-forward",
+            Self::DiffSettings => "diff-settings",
+            Self::SplitLeft => "split-left",
+            Self::SplitRight => "split-right",
+            Self::PickChanges => "pick-changes",
+            Self::PostToGithub => "post-to-github",
+            Self::MarkCommit => "mark-commit",
+            Self::JoinBlock => "join-block",
+            Self::SplitBlock => "split-block",
         }
     }
 }
