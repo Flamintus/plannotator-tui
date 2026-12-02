@@ -289,10 +289,17 @@ fn a_comment_at_the_end_of_a_long_reply_is_found_at_opening_and_after_a_read() {
 }
 
 #[test]
-fn under_the_loop_the_agent_picker_stays_shut() {
+fn under_the_loop_the_agent_picker_stays_shut_where_the_journal_sends() {
+    use super::super::super::Mode;
     let (mut app, _journal) = commented();
     let agent = app.delivery.describe();
     // The journal sends each round to the session the review is of: no other agent takes it.
     press(&mut app, KeyCode::Char('P'));
-    assert_eq!((app.mode == super::super::super::Mode::Browse, app.delivery.describe()), (true, agent));
+    assert_eq!((app.mode == Mode::Browse, app.delivery.describe()), (true, agent));
+    // A reply the journal does not keep (no id) is sent as it always was: the picker opens.
+    let mut app = super::last_app_with(&[("", "Words.\n")], true, RecordingDelivery::default());
+    app.review_in_journal(Ok(Some(Rc::new(StandIn::default()))));
+    assert!(app.review_loop_runs() && !app.open.store.is_journal());
+    press(&mut app, KeyCode::Char('P'));
+    assert_eq!(app.mode, Mode::PickTarget);
 }

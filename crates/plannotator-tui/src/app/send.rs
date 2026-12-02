@@ -40,7 +40,7 @@ impl App {
 
     /// Whether the review loop sends this review, to its own agent with no picker: a document
     /// the journal keeps, or a folder under the loop opened on no file of its own.
-    fn loop_sends(&self) -> bool {
+    pub(super) fn loop_sends(&self) -> bool {
         self.open.store.is_journal() || (self.path_review().is_some() && self.open.source.transient)
     }
 

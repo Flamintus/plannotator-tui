@@ -843,7 +843,7 @@ added in a later release leaves its default key to whatever your file already bo
 | `join-block` `split-block` | `J` `K` | make the list, quote, definition list or table the block is part of one block; or split it into its items as `[ui.blocks]` splits one; until you close the file |
 | `looks-good` `delete` | `a` `d` | toolbar, with `comment`; also on the selected block, unless another document action has the key |
 | `copy` | `y` | copy the selection waiting in the toolbar |
-| `reply` `resolve` | `C` `ctrl+r` | in the review loop, the thread of the box the cursor is in or of the bubble: reply under it, resolve it or open it again (keys provisional) |
+| `reply` `resolve` | `C` `ctrl+r` | in the review loop, the thread of the box the cursor is in or of the bubble: reply under it, resolve it or open it again (`C` provisional) |
 | `toggle-thread` | `f` | in the review loop, fold the box the cursor is in, or the bubble's thread, or draw it open when folded |
 | `send-now` | `s` | in the review loop, send the draft of the box the cursor is in or of the bubble alone, at once, the round going on (key provisional) |
 | `toggle-live` | `L` | in the review loop, turn Live on or off on the comment of the box the cursor is in or of the bubble; turning it on first sends at once what waits in the box (the comment while a draft, else your replies waiting under it), as `send-now` sends it: a reply saved under a Live comment goes at once the same way |

@@ -134,8 +134,8 @@ impl App {
                 }
                 return self.send_and_quit();
             }
-            // Under the review loop each round goes to the session the review is of.
-            Some(Action::PickTarget) if self.review_loop.is_none() => {
+            // What the review loop sends goes to the session the review is of.
+            Some(Action::PickTarget) if !self.loop_sends() => {
                 self.open_pi_picker();
                 return Ok(());
             }
